@@ -3,8 +3,8 @@ import type { Metadata, Viewport } from 'next'
 import './globals.css'
 
 export const metadata: Metadata = {
-  title: 'v0 App',
-  description: 'Created with v0',
+  title: 'Luma Hotel | Find your room',
+  description: 'Search available rooms at Luma Hotel in Almaty.',
   generator: 'v0.app',
   icons: {
     icon: [
