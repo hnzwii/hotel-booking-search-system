@@ -1,0 +1,162 @@
+# Hotel Booking System
+
+A local BIS Task 9 project for one hotel. Built with Next.js, TypeScript and PostgreSQL. The UI is in English, prices are in KZT, and hotel dates use the `Asia/Almaty` time zone.
+
+## Run locally without Docker
+
+Install Node.js 22 and npm. The first dependency installation needs internet access. A PostgreSQL binary is included for local development, so a separate database installation is not required. Run as a regular user, not root.
+
+From the project folder:
+
+```bash
+cp .env.example .env
+npm ci
+npm run db:local
+```
+
+Keep this terminal open. In a **second terminal**, from the same folder:
+
+```bash
+npm run db:migrate
+npm run db:seed
+npm run dev
+```
+
+Open **http://localhost:3000**. Use `localhost`, matching the `APP_ORIGIN` setting.
+
+Press `Ctrl+C` in each terminal to stop the app and database. Data stays in `.local-db/`. For later runs, start `npm run db:local` and `npm run dev` again. After pulling updates, run `npm ci` and `npm run db:migrate`.
+
+Migrations and seed can be rerun safely. Seed does not overwrite existing accounts, passwords, room rates or rooms. The initial dataset contains rooms 101–103 (Standard), 201–202 (Deluxe) and 301 (Suite). Create bookings through the UI.
+
+## Run with Docker Compose
+
+Docker with Compose and access to its daemon are required. Do not run the embedded database and Docker database on the same port at the same time.
+
+```bash
+# Only create .env if you have not configured it already.
+cp .env.example .env
+docker compose up --build -d
+```
+
+Compose starts PostgreSQL 17, runs migrations and seed, then starts the production app. Open **http://localhost:3000**. Published ports are bound to loopback only.
+
+```bash
+docker compose ps
+docker compose logs app migrate
+docker compose down
+```
+
+`docker compose down` preserves the database volume. Run `docker compose up --build -d` after updating the project.
+
+The standalone production app is covered by the integration tests. The Docker containers themselves have not been run in the development environment because Docker daemon access was unavailable.
+
+## Demo accounts
+
+All demo accounts initially use `DEMO_PASSWORD` from `.env`. The example password is **`HotelDemo2026!`**. These accounts are for local demonstrations.
+
+| Email                      | Role         | Access                                                                                                           |
+| -------------------------- | ------------ | ---------------------------------------------------------------------------------------------------------------- |
+| `guest@hotel.local`        | Guest        | Search, create a booking, own bookings and profile name                                                          |
+| `reception@hotel.local`    | Reception    | Guest contacts, bookings, arrivals, new bookings, view inventory                                                 |
+| `housekeeping@hotel.local` | Housekeeping | Confirmed booking room, dates and requests; no guest names, emails or prices                                     |
+| `manager@hotel.local`      | Manager      | Edit/cancel/complete bookings, move within the same room type, manage inventory and rates, authorize corrections |
+| `steward@hotel.local`      | Data steward | Duplicate-contact checks, audit log, authorized contact corrections                                              |
+
+Public registration creates guest accounts only. A manager can authorize a data steward to correct a specific guest for 24 hours. In this academic implementation, the manager acts as the authorized representative of the data owner.
+
+Guest contact email and account sign-in email are separate. Editing a contact does not change login credentials or transfer access to bookings.
+
+## Demo walkthrough
+
+1. Search for rooms using future dates and a guest count.
+2. Sign in as a guest, select a room type and confirm. Open **My bookings** to see the assigned room, price and status.
+3. Sign in as reception. Filter **Bookings** by arrival date, then create a booking for a new or existing guest.
+4. Sign in as manager. Change a room type rate: the agreed rate of an existing booking stays unchanged. Edit a booking to change its dates, move it to another room of the same type, or cancel it.
+5. Sign in as housekeeping. The booking list excludes contact and financial details.
+6. A manager authorizes corrections for a guest. The data steward updates that contact, and the change appears in the audit log.
+
+## Booking rules
+
+- One physical room and one guest per booking.
+- Room types: `STD`, `DLX`, `STE`. `booked_rate` preserves the nightly price agreed at creation.
+- Check-in cannot be before the hotel-local date. Check-out must be after check-in.
+- Availability uses half-open date ranges: `[check-in, check-out)`. A new guest can arrive on the previous guest's checkout date.
+- `confirmed` bookings block a room. `cancelled` and `completed` bookings do not. Completion is allowed on or after checkout. Final statuses cannot be reactivated.
+- The room must be `ready`, and its type must be active with sufficient capacity.
+- PostgreSQL prevents overlapping confirmed bookings with an exclusion constraint. The transaction also locks the selected room.
+- Reusing an `Idempotency-Key` returns the original booking. Reusing it with different data returns a conflict. Keys are stored durably in the database.
+- A matching guest, type and exact dates returns the existing confirmed booking. Reception should select the specific `Guest_ID` when separate guests share the same name and email.
+- New guest creation and booking creation use one transaction. Booking failure rolls back the new guest.
+- A room with confirmed bookings ending after today cannot be put under maintenance until those bookings are moved or cancelled.
+- Booking history is preserved. Foreign keys restrict deletion of referenced parent records.
+
+Payment and card data are outside the project scope. Confirmation is shown in the UI. Email/SMS delivery, password recovery and staff account registration are not implemented.
+
+## Project structure
+
+| Location                            | Purpose                                                                               |
+| ----------------------------------- | ------------------------------------------------------------------------------------- |
+| `db/`                               | SQL migrations; main tables `guests`, `room_types`, `rooms`, `bookings`               |
+| `lib/server/`                       | Database pool, transactions, validation, sessions, password hashing, booking creation |
+| `app/api/[...path]/route.ts`        | HTTP API and server-side permission checks                                            |
+| `app/page.tsx`, `components/hotel/` | Guest and staff UI                                                                    |
+| `scripts/`                          | Migration, seed, embedded database and isolated test runner                           |
+| `tests/`                            | HTTP and database integration tests                                                   |
+
+Supporting tables store accounts, sessions, idempotency keys, change history, correction permissions and login attempts. Passwords use scrypt with a random salt. Session tokens are random, stored in HttpOnly cookies, and only their SHA-256 hashes are persisted. Sessions expire after 12 hours. Mutations require a matching `Origin`. API responses use `Cache-Control: no-store`. Ten login attempts for the same account within 15 minutes temporarily block further attempts.
+
+## Environment settings
+
+| Variable            | Purpose                                                                  |
+| ------------------- | ------------------------------------------------------------------------ |
+| `DATABASE_URL`      | Local PostgreSQL connection URL                                          |
+| `POSTGRES_PASSWORD` | Docker PostgreSQL password; Compose builds its own database URL          |
+| `DEMO_PASSWORD`     | Password for newly seeded demo accounts; at least 12 characters          |
+| `HOTEL_TIMEZONE`    | Hotel time zone, default `Asia/Almaty`                                   |
+| `APP_ORIGIN`        | Exact browser origin, no trailing slash; default `http://localhost:3000` |
+| `COOKIE_SECURE`     | `false` for local HTTP; `true` when serving over HTTPS                   |
+
+`.env` and database files are ignored by Git. URL-encode special characters in database connection URLs. For the sample Compose setup, use a database password containing letters, digits, `_` and `-` to avoid URL ambiguity.
+
+## Validation
+
+```bash
+npm run typecheck
+npm run build
+npm test
+```
+
+`npm test` needs the production build. It creates an **isolated temporary PostgreSQL database** and standalone app on available loopback ports, runs migrations and seed twice, executes integration tests, then removes only its own temporary database. It does not alter `.local-db/`. Docker is not needed.
+
+Tests cover authorization and ownership, housekeeping privacy, date validation, price preservation, retries, simultaneous requests for the last room, adjacent date ranges, rollback, database constraints, maintenance, cancellation and authorized corrections.
+
+Run `npm run format` to format the code. Development and production builds use Webpack for compatibility with environments that restrict the additional processes/ports used by Turbopack.
+
+## Backup and restore
+
+For Docker, from the project folder:
+
+```bash
+docker compose exec -T db pg_dump -U hotel -d hotel -Fc > hotel-backup.dump
+```
+
+Restore into a **separate new database** to preserve the current one:
+
+```bash
+docker compose exec -T db createdb -U hotel hotel_restore
+docker compose exec -T db pg_restore -U hotel -d hotel_restore --no-owner < hotel-backup.dump
+```
+
+After checking the restored data, point the app connection URL to `hotel_restore`. Store backups outside the repository; they contain guest contacts and account hashes.
+
+For the embedded database, use `pg_dump` if matching PostgreSQL client tools are installed. For a simple local backup, stop the database with `Ctrl+C` and copy the entire `.local-db/` folder elsewhere. Restore physical copies only with the server stopped and the same PostgreSQL major version. Use logical dumps when moving between major versions.
+
+## Troubleshooting
+
+- **Port 5432 in use:** stop the other database or change the port in `DATABASE_URL` for embedded PostgreSQL.
+- **Port 3000 in use:** set `APP_ORIGIN=http://localhost:3001` and run `npm run dev -- --port 3001`. Restart the app after changing its origin.
+- **Request origin is not allowed:** the browser URL must match `APP_ORIGIN`, including its port. `localhost` and `127.0.0.1` are different origins.
+- **Missing tables:** run `npm run db:migrate` and `npm run db:seed`.
+- **Demo password did not change:** seed intentionally keeps existing accounts. Use the password from their initial creation.
+- **Docker permission denied:** the current OS user needs Docker daemon access. The no-Docker setup above is an alternative.
+- **Embedded PostgreSQL cannot start:** use a supported OS/architecture and run as a regular user. Alternatively, use PostgreSQL 17/18 or Compose and configure `DATABASE_URL`.

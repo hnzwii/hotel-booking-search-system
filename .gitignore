@@ -13,7 +13,10 @@ __v0_jsx-dev-runtime.ts
 # Common ignores
 node_modules
 .next/
-.DS_Store.env
+.DS_Store
+.env
 *.tsbuildinfo
 playwright-report/
 test-results/
+.local-db/
+*.dump
