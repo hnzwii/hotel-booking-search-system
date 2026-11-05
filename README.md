@@ -163,7 +163,7 @@ For the embedded database, use `pg_dump` if matching PostgreSQL client tools are
 
 ## LAN server deployment
 
-`compose.server.yaml` runs a separate deployment with automatic database/app restart and no published database port. It serves plain HTTP on the configured LAN address. For an HTTPS reverse proxy, use its origin and set `COOKIE_SECURE` to `true` in the server Compose file.
+`compose.server.yaml` runs a separate deployment with automatic database/app restart and no published database port. It serves plain HTTP on the configured LAN address. For an HTTPS reverse proxy, use its origin and set `COOKIE_SECURE=true` in the server `.env`.
 
 On the server, keep an untracked `.env` with randomly generated `POSTGRES_PASSWORD` and `DEMO_PASSWORD`, plus:
 
@@ -192,3 +192,20 @@ For backups, use the commands above with `-p bis-hotel -f compose.server.yaml`. 
 - Both app and database use `restart: unless-stopped`.
 - Server account passwords are generated during initial deployment and stored in the server `.env` (mode `0600`); they differ from the local demo password.
 - Verified on November 5, 2026: page and health endpoint, manager login/logout, six rooms and three available room categories.
+
+### Prepared Cloudflare domain settings
+
+For the `podvallove.org` route pointing to `http://localhost:3001`, apply these settings to the server `.env` and recreate the app container:
+
+```dotenv
+APP_BIND_IP=127.0.0.1
+APP_PORT=3001
+APP_ORIGIN=https://podvallove.org
+COOKIE_SECURE=true
+```
+
+```bash
+docker compose -p bis-hotel -f compose.server.yaml up -d --no-deps app
+```
+
+This disables direct LAN access on port 3001 and serves browser sessions through the HTTPS domain. These settings are prepared but have not yet been applied to the server.

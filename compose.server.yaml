@@ -33,7 +33,7 @@ services:
       DATABASE_URL: postgresql://hotel:${POSTGRES_PASSWORD}@db:5432/hotel
       APP_ORIGIN: ${APP_ORIGIN:?Set APP_ORIGIN to the server URL}
       HOTEL_TIMEZONE: Asia/Almaty
-      COOKIE_SECURE: "false"
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
     ports:
       - "${APP_BIND_IP:-127.0.0.1}:${APP_PORT:-3001}:3000"
     depends_on:
