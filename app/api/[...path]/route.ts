@@ -1,133 +1,448 @@
-import { randomUUID } from 'node:crypto';
-import { z } from 'zod';
-import { pool,transaction } from '@/lib/server/db';
-import { audit,createBooking,newId } from '@/lib/server/bookings';
-import { checkOrigin,currentUser,requireUser,startSession,endSession } from '@/lib/server/auth';
-import { hashPassword,verifyPassword } from '@/lib/server/password';
-import { checkDates,dateValue,guestFields,hotelToday,HttpError,stayFields } from '@/lib/server/validation';
-export const runtime='nodejs';
-export const dynamic='force-dynamic';
-const credentials=z.object({email:z.email().max(254).transform(v=>v.toLowerCase()),password:z.string().min(12).max(128)});
-const json=(data:unknown,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store'}});
-async function handle(request:Request,{params}:{params:Promise<{path:string[]}>}) {
- try {
-  checkOrigin(request);
-  const path=(await params).path.join('/'); const method=request.method;
-  const url=new URL(request.url);
-  const body=async()=>{try{return await request.json();}catch{throw new HttpError(400,'Некорректный JSON');}};
-  if(path==='health' && method==='GET') { await pool.query('SELECT 1');return json({status:'ok'}); }
-  if(path==='session' && method==='GET') return json({user:await currentUser(),today:hotelToday()});
-  if(path==='login' && method==='POST') {
-   const data=credentials.parse(await body());
-   const permitted=await transaction(async db=>{
-    await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[`login:${data.email}`]);
-    await db.query("DELETE FROM login_attempts WHERE attempted_at < now()-interval '15 minutes'");
-    if(Number((await db.query('SELECT count(*) FROM login_attempts WHERE email=$1',[data.email])).rows[0].count)>=10) return false;
-    await db.query('INSERT INTO login_attempts(email) VALUES($1)',[data.email]);return true;
-   });
-   if(!permitted) throw new HttpError(429,'Слишком много попыток. Попробуйте через 15 минут');
-   const account=(await pool.query('SELECT * FROM accounts WHERE email=$1',[data.email])).rows[0];
-   // Same password work for unknown accounts to avoid timing-based account discovery.
-   const fallback='00000000000000000000000000000000:'+ '00'.repeat(64);
-   const valid=verifyPassword(data.password,account?.password_hash || fallback);
-   if(!account || !valid) throw new HttpError(401,'Неверный email или пароль');
-   await startSession(account.account_id);return json({ok:true});
+import { randomUUID } from "node:crypto";
+import { z } from "zod";
+import { pool, transaction } from "@/lib/server/db";
+import { audit, createBooking, newId } from "@/lib/server/bookings";
+import {
+  checkOrigin,
+  currentUser,
+  requireUser,
+  startSession,
+  endSession,
+} from "@/lib/server/auth";
+import { hashPassword, verifyPassword } from "@/lib/server/password";
+import {
+  checkDates,
+  dateValue,
+  guestFields,
+  hotelToday,
+  HttpError,
+  stayFields,
+} from "@/lib/server/validation";
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+const credentials = z.object({
+  email: z
+    .email()
+    .max(254)
+    .transform((v) => v.toLowerCase()),
+  password: z.string().min(12).max(128),
+});
+const json = (data: unknown, status = 200) =>
+  Response.json(data, { status, headers: { "Cache-Control": "no-store" } });
+async function handle(
+  request: Request,
+  { params }: { params: Promise<{ path: string[] }> },
+) {
+  try {
+    checkOrigin(request);
+    const path = (await params).path.join("/");
+    const method = request.method;
+    const url = new URL(request.url);
+    const body = async () => {
+      try {
+        return await request.json();
+      } catch {
+        throw new HttpError(400, "Invalid JSON body");
+      }
+    };
+    if (path === "health" && method === "GET") {
+      await pool.query("SELECT 1");
+      return json({ status: "ok" });
+    }
+    if (path === "session" && method === "GET")
+      return json({ user: await currentUser(), today: hotelToday() });
+    if (path === "login" && method === "POST") {
+      const data = credentials.parse(await body());
+      const permitted = await transaction(async (db) => {
+        await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [
+          `login:${data.email}`,
+        ]);
+        await db.query(
+          "DELETE FROM login_attempts WHERE attempted_at < now()-interval '15 minutes'",
+        );
+        if (
+          Number(
+            (
+              await db.query(
+                "SELECT count(*) FROM login_attempts WHERE email=$1",
+                [data.email],
+              )
+            ).rows[0].count,
+          ) >= 10
+        )
+          return false;
+        await db.query("INSERT INTO login_attempts(email) VALUES($1)", [
+          data.email,
+        ]);
+        return true;
+      });
+      if (!permitted)
+        throw new HttpError(
+          429,
+          "Too many attempts. Please try again in 15 minutes",
+        );
+      const account = (
+        await pool.query("SELECT * FROM accounts WHERE email=$1", [data.email])
+      ).rows[0];
+      // Same password work for unknown accounts to avoid timing-based account discovery.
+      const fallback = "00000000000000000000000000000000:" + "00".repeat(64);
+      const valid = verifyPassword(
+        data.password,
+        account?.password_hash || fallback,
+      );
+      if (!account || !valid)
+        throw new HttpError(401, "Incorrect email or password");
+      await startSession(account.account_id);
+      return json({ ok: true });
+    }
+    if (path === "register" && method === "POST") {
+      const data = credentials.merge(guestFields).parse(await body());
+      const accountId = await transaction(async (db) => {
+        const guestId = newId("GST");
+        const id = randomUUID();
+        await db.query(
+          "INSERT INTO guests(guest_id,full_name,email) VALUES($1,$2,$3)",
+          [guestId, data.fullName, data.email],
+        );
+        await db.query("INSERT INTO accounts VALUES($1,$2,$3,'guest',$4)", [
+          id,
+          data.email,
+          hashPassword(data.password),
+          guestId,
+        ]);
+        return id;
+      });
+      await startSession(accountId);
+      return json({ ok: true }, 201);
+    }
+    if (path === "logout" && method === "POST") {
+      await endSession();
+      return json({ ok: true });
+    }
+    if (path === "availability" && method === "GET") {
+      const data = stayFields
+        .omit({ typeCode: true })
+        .parse(Object.fromEntries(url.searchParams));
+      checkDates(data.checkIn, data.checkOut);
+      return json({
+        types: (
+          await pool.query(
+            `SELECT t.*,count(r.room_id)::int AS available FROM room_types t JOIN rooms r USING(type_code) WHERE t.is_active AND t.capacity >= $3 AND r.operational_status='ready' AND NOT EXISTS(SELECT 1 FROM bookings b WHERE b.room_id=r.room_id AND b.status='confirmed' AND b.check_in<$2 AND b.check_out>$1) GROUP BY t.type_code ORDER BY t.base_rate`,
+            [data.checkIn, data.checkOut, data.guests],
+          )
+        ).rows,
+      });
+    }
+    const actor = await requireUser();
+    if (path === "profile" && method === "GET")
+      return json({
+        profile: actor.guest_id
+          ? (
+              await pool.query("SELECT * FROM guests WHERE guest_id=$1", [
+                actor.guest_id,
+              ])
+            ).rows[0]
+          : null,
+      });
+    if (path === "profile" && method === "PATCH") {
+      await requireUser(["guest"]);
+      const data = guestFields.omit({ email: true }).parse(await body());
+      await transaction(async (db) => {
+        await db.query("UPDATE guests SET full_name=$1 WHERE guest_id=$2", [
+          data.fullName,
+          actor.guest_id,
+        ]);
+        await audit(db, actor, "guest.profile", actor.guest_id!);
+      });
+      return json({ ok: true });
+    }
+    if (path === "bookings" && method === "POST") {
+      await requireUser(["guest", "reception", "manager"]);
+      return json(
+        await createBooking(
+          actor,
+          await body(),
+          request.headers.get("idempotency-key"),
+        ),
+        201,
+      );
+    }
+    if (path === "bookings" && method === "GET") {
+      await requireUser(["guest", "reception", "manager", "housekeeping"]);
+      const arrival = url.searchParams.get("arrival");
+      if (arrival) dateValue.parse(arrival);
+      if (actor.role === "housekeeping")
+        return json({
+          bookings: (
+            await pool.query(
+              `SELECT b.booking_id,r.room_number,b.check_in::text,b.check_out::text,b.special_request,b.status FROM bookings b JOIN rooms r USING(room_id) WHERE b.status='confirmed' AND ($1::date IS NULL OR b.check_in=$1) ORDER BY b.check_in,r.room_number`,
+              [arrival],
+            )
+          ).rows,
+        });
+      return json({
+        bookings: (
+          await pool.query(
+            `SELECT b.*,b.check_in::text,b.check_out::text,g.full_name,g.email,r.room_number,r.type_code,t.type_name,(b.check_out-b.check_in)*b.booked_rate AS total FROM bookings b JOIN guests g USING(guest_id) JOIN rooms r USING(room_id) JOIN room_types t USING(type_code) WHERE ($1::text IS NULL OR b.guest_id=$1) AND ($2::date IS NULL OR (b.check_in=$2 AND b.status='confirmed')) ORDER BY b.check_in DESC,b.created_at DESC`,
+            [actor.role === "guest" ? actor.guest_id : null, arrival],
+          )
+        ).rows,
+      });
+    }
+    if (path.startsWith("bookings/") && method === "PATCH") {
+      await requireUser(["manager"]);
+      const id = path.split("/")[1];
+      const data = z
+        .object({
+          status: z.enum(["confirmed", "cancelled", "completed"]),
+          checkIn: dateValue.optional(),
+          checkOut: dateValue.optional(),
+          roomId: z.number().int().positive().optional(),
+          specialRequest: z.string().max(500).optional(),
+        })
+        .parse(await body());
+      await transaction(async (db) => {
+        const old = (
+          await db.query(
+            "SELECT *,check_in::text,check_out::text FROM bookings WHERE booking_id=$1 FOR UPDATE",
+            [id],
+          )
+        ).rows[0];
+        if (!old) throw new HttpError(404, "Booking not found");
+        if (old.status !== "confirmed")
+          throw new HttpError(409, "Only confirmed bookings can be changed");
+        const checkIn = data.checkIn || old.check_in,
+          checkOut = data.checkOut || old.check_out;
+        checkDates(
+          checkIn,
+          checkOut,
+          data.checkIn !== undefined && data.checkIn !== old.check_in,
+        );
+        if (data.status === "completed" && checkOut > hotelToday())
+          throw new HttpError(
+            400,
+            "A stay can be completed on or after the check-out date",
+          );
+        const room = (
+          await db.query("SELECT * FROM rooms WHERE room_id=$1 FOR UPDATE", [
+            data.roomId || old.room_id,
+          ])
+        ).rows[0];
+        if (!room) throw new HttpError(404, "Room not found");
+        if (data.status === "confirmed" && room.operational_status !== "ready")
+          throw new HttpError(409, "Room is under maintenance");
+        if (
+          room.type_code !==
+          (
+            await db.query("SELECT type_code FROM rooms WHERE room_id=$1", [
+              old.room_id,
+            ])
+          ).rows[0].type_code
+        )
+          throw new HttpError(
+            400,
+            "You can only move a booking within the same room type",
+          );
+        await db.query(
+          "UPDATE bookings SET status=$1,check_in=$2,check_out=$3,room_id=$4,special_request=$5 WHERE booking_id=$6",
+          [
+            data.status,
+            checkIn,
+            checkOut,
+            room.room_id,
+            data.specialRequest ?? old.special_request,
+            id,
+          ],
+        );
+        await audit(db, actor, "booking.update", id);
+      });
+      return json({ ok: true });
+    }
+    if (path === "guests" && method === "GET") {
+      await requireUser(["reception", "manager", "steward"]);
+      return json({
+        guests: (
+          await pool.query(
+            `SELECT g.*,EXISTS(SELECT 1 FROM correction_permissions p WHERE p.guest_id=g.guest_id AND p.expires_at>now()) AS correction_allowed FROM guests g ORDER BY g.full_name`,
+          )
+        ).rows,
+      });
+    }
+    if (path.startsWith("guests/") && method === "PATCH") {
+      await requireUser(["manager", "steward"]);
+      const id = path.split("/")[1];
+      const data = guestFields.parse(await body());
+      await transaction(async (db) => {
+        if (
+          actor.role === "steward" &&
+          !(
+            await db.query(
+              "SELECT 1 FROM correction_permissions WHERE guest_id=$1 AND expires_at>now() FOR UPDATE",
+              [id],
+            )
+          ).rowCount
+        )
+          throw new HttpError(
+            403,
+            "Manager authorization is required to correct this guest",
+          );
+        if (
+          !(
+            await db.query(
+              "UPDATE guests SET full_name=$1,email=$2 WHERE guest_id=$3",
+              [data.fullName, data.email, id],
+            )
+          ).rowCount
+        )
+          throw new HttpError(404, "Guest not found");
+        await audit(db, actor, "guest.correct", id);
+      });
+      return json({ ok: true });
+    }
+    if (path === "correction-permissions" && method === "POST") {
+      await requireUser(["manager"]);
+      const { guestId } = z
+        .object({ guestId: z.string().max(12) })
+        .parse(await body());
+      await transaction(async (db) => {
+        await db.query(
+          "INSERT INTO correction_permissions VALUES($1,$2,now()+interval '1 day') ON CONFLICT(guest_id) DO UPDATE SET authorized_by=$2,expires_at=now()+interval '1 day'",
+          [guestId, actor.account_id],
+        );
+        await audit(db, actor, "guest.authorize_correction", guestId);
+      });
+      return json({ ok: true });
+    }
+    if (path === "inventory" && method === "GET") {
+      await requireUser(["manager", "reception"]);
+      return json({
+        rooms: (await pool.query("SELECT * FROM rooms ORDER BY room_number"))
+          .rows,
+        types: (await pool.query("SELECT * FROM room_types ORDER BY base_rate"))
+          .rows,
+      });
+    }
+    if (path === "rooms" && method === "POST") {
+      await requireUser(["manager"]);
+      const data = z
+        .object({
+          roomNumber: z.string().trim().min(1).max(10),
+          typeCode: z.enum(["STD", "DLX", "STE"]),
+        })
+        .parse(await body());
+      await transaction(async (db) => {
+        const r = (
+          await db.query(
+            "INSERT INTO rooms(room_number,type_code) VALUES($1,$2) RETURNING room_id",
+            [data.roomNumber, data.typeCode],
+          )
+        ).rows[0];
+        await audit(db, actor, "room.create", String(r.room_id));
+      });
+      return json({ ok: true }, 201);
+    }
+    if (path.startsWith("rooms/") && method === "PATCH") {
+      await requireUser(["manager"]);
+      const id = z.coerce.number().int().positive().parse(path.split("/")[1]);
+      const data = z
+        .object({ operationalStatus: z.enum(["ready", "maintenance"]) })
+        .parse(await body());
+      await transaction(async (db) => {
+        if (
+          !(
+            await db.query("SELECT 1 FROM rooms WHERE room_id=$1 FOR UPDATE", [
+              id,
+            ])
+          ).rowCount
+        )
+          throw new HttpError(404, "Room not found");
+        if (
+          data.operationalStatus === "maintenance" &&
+          (
+            await db.query(
+              "SELECT 1 FROM bookings WHERE room_id=$1 AND status='confirmed' AND check_out>$2",
+              [id, hotelToday()],
+            )
+          ).rowCount
+        )
+          throw new HttpError(
+            409,
+            "Move or cancel the room bookings before setting maintenance",
+          );
+        await db.query(
+          "UPDATE rooms SET operational_status=$1 WHERE room_id=$2",
+          [data.operationalStatus, id],
+        );
+        await audit(db, actor, "room.update", String(id));
+      });
+      return json({ ok: true });
+    }
+    if (path.startsWith("room-types/") && method === "PATCH") {
+      await requireUser(["manager"]);
+      const code = z.enum(["STD", "DLX", "STE"]).parse(path.split("/")[1]);
+      const data = z
+        .object({
+          baseRate: z
+            .number()
+            .min(0)
+            .max(99999999.99)
+            .refine((v) => Math.abs(v * 100 - Math.round(v * 100)) < 0.00001),
+          isActive: z.boolean(),
+        })
+        .parse(await body());
+      await transaction(async (db) => {
+        await db.query(
+          "UPDATE room_types SET base_rate=$1,is_active=$2 WHERE type_code=$3",
+          [data.baseRate, data.isActive, code],
+        );
+        await audit(db, actor, "room_type.update", code);
+      });
+      return json({ ok: true });
+    }
+    if (path === "quality" && method === "GET") {
+      await requireUser(["manager", "steward"]);
+      return json({
+        duplicates: (
+          await pool.query(
+            "SELECT lower(email) AS email,count(*)::int AS count FROM guests GROUP BY lower(email) HAVING count(*)>1",
+          )
+        ).rows,
+        audit: (
+          await pool.query(
+            "SELECT l.*,a.role FROM audit_log l LEFT JOIN accounts a USING(account_id) ORDER BY l.id DESC LIMIT 100",
+          )
+        ).rows,
+      });
+    }
+    throw new HttpError(404, "Not found");
+  } catch (error) {
+    if (error instanceof HttpError)
+      return json({ error: error.message }, error.status);
+    if (error instanceof z.ZodError)
+      return json(
+        { error: "Please check the form fields", fields: error.flatten() },
+        400,
+      );
+    const code = (error as { code?: string }).code;
+    if (code === "23P01")
+      return json(
+        { error: "This room is already booked for these dates" },
+        409,
+      );
+    if (code === "23505")
+      return json({ error: "A record with these details already exists" }, 409);
+    if (code === "23503")
+      return json(
+        { error: "A related record is missing or still in use" },
+        409,
+      );
+    if (code === "40P01" || code === "40001")
+      return json(
+        { error: "The data changed during this request. Please try again" },
+        409,
+      );
+    console.error("Hotel API error", error);
+    return json({ error: "Service temporarily unavailable" }, 500);
   }
-  if(path==='register' && method==='POST') {
-   const data=credentials.merge(guestFields).parse(await body());
-   const accountId=await transaction(async db=>{
-    const guestId=newId('GST');const id=randomUUID();
-    await db.query('INSERT INTO guests(guest_id,full_name,email) VALUES($1,$2,$3)',[guestId,data.fullName,data.email]);
-    await db.query("INSERT INTO accounts VALUES($1,$2,$3,'guest',$4)",[id,data.email,hashPassword(data.password),guestId]);return id;
-   });
-   await startSession(accountId);return json({ok:true},201);
-  }
-  if(path==='logout' && method==='POST') {await endSession();return json({ok:true});}
-  if(path==='availability' && method==='GET') {
-   const data=stayFields.omit({typeCode:true}).parse(Object.fromEntries(url.searchParams));checkDates(data.checkIn,data.checkOut);
-   return json({types:(await pool.query(`SELECT t.*,count(r.room_id)::int AS available FROM room_types t JOIN rooms r USING(type_code) WHERE t.is_active AND t.capacity >= $3 AND r.operational_status='ready' AND NOT EXISTS(SELECT 1 FROM bookings b WHERE b.room_id=r.room_id AND b.status='confirmed' AND b.check_in<$2 AND b.check_out>$1) GROUP BY t.type_code ORDER BY t.base_rate`,[data.checkIn,data.checkOut,data.guests])).rows});
-  }
-  const actor=await requireUser();
-  if(path==='profile' && method==='GET') return json({profile:actor.guest_id?(await pool.query('SELECT * FROM guests WHERE guest_id=$1',[actor.guest_id])).rows[0]:null});
-  if(path==='profile' && method==='PATCH') {
-   await requireUser(['guest']);const data=guestFields.omit({email:true}).parse(await body());
-   await transaction(async db=>{await db.query('UPDATE guests SET full_name=$1 WHERE guest_id=$2',[data.fullName,actor.guest_id]);await audit(db,actor,'guest.profile',actor.guest_id!);});return json({ok:true});
-  }
-  if(path==='bookings' && method==='POST') {await requireUser(['guest','reception','manager']);return json(await createBooking(actor,await body(),request.headers.get('idempotency-key')),201);}
-  if(path==='bookings' && method==='GET') {
-   await requireUser(['guest','reception','manager','housekeeping']);
-   const arrival=url.searchParams.get('arrival');if(arrival)dateValue.parse(arrival);
-   if(actor.role==='housekeeping') return json({bookings:(await pool.query(`SELECT b.booking_id,r.room_number,b.check_in::text,b.check_out::text,b.special_request,b.status FROM bookings b JOIN rooms r USING(room_id) WHERE b.status='confirmed' AND ($1::date IS NULL OR b.check_in=$1) ORDER BY b.check_in,r.room_number`,[arrival])).rows});
-   return json({bookings:(await pool.query(`SELECT b.*,b.check_in::text,b.check_out::text,g.full_name,g.email,r.room_number,r.type_code,t.type_name,(b.check_out-b.check_in)*b.booked_rate AS total FROM bookings b JOIN guests g USING(guest_id) JOIN rooms r USING(room_id) JOIN room_types t USING(type_code) WHERE ($1::text IS NULL OR b.guest_id=$1) AND ($2::date IS NULL OR (b.check_in=$2 AND b.status='confirmed')) ORDER BY b.check_in DESC,b.created_at DESC`,[actor.role==='guest'?actor.guest_id:null,arrival])).rows});
-  }
-  if(path.startsWith('bookings/') && method==='PATCH') {
-   await requireUser(['manager']);const id=path.split('/')[1];
-   const data=z.object({status:z.enum(['confirmed','cancelled','completed']),checkIn:dateValue.optional(),checkOut:dateValue.optional(),roomId:z.number().int().positive().optional(),specialRequest:z.string().max(500).optional()}).parse(await body());
-   await transaction(async db=>{
-    const old=(await db.query('SELECT *,check_in::text,check_out::text FROM bookings WHERE booking_id=$1 FOR UPDATE',[id])).rows[0];
-    if(!old)throw new HttpError(404,'Бронирование не найдено');
-    if(old.status!=='confirmed')throw new HttpError(409,'Изменять можно только подтверждённые бронирования');
-    const checkIn=data.checkIn||old.check_in,checkOut=data.checkOut||old.check_out;
-    checkDates(checkIn,checkOut,data.checkIn!==undefined && data.checkIn!==old.check_in);
-    if(data.status==='completed' && checkOut>hotelToday())throw new HttpError(400,'Завершить проживание можно в день выезда или позже');
-    const room=(await db.query('SELECT * FROM rooms WHERE room_id=$1 FOR UPDATE',[data.roomId||old.room_id])).rows[0];
-    if(!room)throw new HttpError(404,'Номер не найден');
-    if(data.status==='confirmed' && room.operational_status!=='ready')throw new HttpError(409,'Номер на обслуживании');
-    if(room.type_code!==(await db.query('SELECT type_code FROM rooms WHERE room_id=$1',[old.room_id])).rows[0].type_code)throw new HttpError(400,'Перенос доступен только в пределах категории');
-    await db.query('UPDATE bookings SET status=$1,check_in=$2,check_out=$3,room_id=$4,special_request=$5 WHERE booking_id=$6',[data.status,checkIn,checkOut,room.room_id,data.specialRequest??old.special_request,id]);await audit(db,actor,'booking.update',id);
-   });return json({ok:true});
-  }
-  if(path==='guests' && method==='GET') {
-   await requireUser(['reception','manager','steward']);
-   return json({guests:(await pool.query(`SELECT g.*,EXISTS(SELECT 1 FROM correction_permissions p WHERE p.guest_id=g.guest_id AND p.expires_at>now()) AS correction_allowed FROM guests g ORDER BY g.full_name`)).rows});
-  }
-  if(path.startsWith('guests/') && method==='PATCH') {
-   await requireUser(['manager','steward']);const id=path.split('/')[1];const data=guestFields.parse(await body());
-   await transaction(async db=>{
-    if(actor.role==='steward' && !(await db.query('SELECT 1 FROM correction_permissions WHERE guest_id=$1 AND expires_at>now() FOR UPDATE',[id])).rowCount)throw new HttpError(403,'Нужно разрешение менеджера на исправление');
-    if(!(await db.query('UPDATE guests SET full_name=$1,email=$2 WHERE guest_id=$3',[data.fullName,data.email,id])).rowCount)throw new HttpError(404,'Гость не найден');
-    await audit(db,actor,'guest.correct',id);
-   });return json({ok:true});
-  }
-  if(path==='correction-permissions' && method==='POST') {
-   await requireUser(['manager']);const {guestId}=z.object({guestId:z.string().max(12)}).parse(await body());
-   await transaction(async db=>{await db.query("INSERT INTO correction_permissions VALUES($1,$2,now()+interval '1 day') ON CONFLICT(guest_id) DO UPDATE SET authorized_by=$2,expires_at=now()+interval '1 day'",[guestId,actor.account_id]);await audit(db,actor,'guest.authorize_correction',guestId);});return json({ok:true});
-  }
-  if(path==='inventory' && method==='GET') {
-   await requireUser(['manager','reception']);return json({rooms:(await pool.query('SELECT * FROM rooms ORDER BY room_number')).rows,types:(await pool.query('SELECT * FROM room_types ORDER BY base_rate')).rows});
-  }
-  if(path==='rooms' && method==='POST') {
-   await requireUser(['manager']);const data=z.object({roomNumber:z.string().trim().min(1).max(10),typeCode:z.enum(['STD','DLX','STE'])}).parse(await body());
-   await transaction(async db=>{const r=(await db.query('INSERT INTO rooms(room_number,type_code) VALUES($1,$2) RETURNING room_id',[data.roomNumber,data.typeCode])).rows[0];await audit(db,actor,'room.create',String(r.room_id));});return json({ok:true},201);
-  }
-  if(path.startsWith('rooms/') && method==='PATCH') {
-   await requireUser(['manager']);const id=z.coerce.number().int().positive().parse(path.split('/')[1]);
-   const data=z.object({operationalStatus:z.enum(['ready','maintenance'])}).parse(await body());
-   await transaction(async db=>{
-    if(!(await db.query('SELECT 1 FROM rooms WHERE room_id=$1 FOR UPDATE',[id])).rowCount)throw new HttpError(404,'Номер не найден');
-    if(data.operationalStatus==='maintenance' && (await db.query("SELECT 1 FROM bookings WHERE room_id=$1 AND status='confirmed' AND check_out>$2",[id,hotelToday()])).rowCount)throw new HttpError(409,'Сначала перенесите или отмените будущие бронирования номера');
-    await db.query('UPDATE rooms SET operational_status=$1 WHERE room_id=$2',[data.operationalStatus,id]);await audit(db,actor,'room.update',String(id));
-   });return json({ok:true});
-  }
-  if(path.startsWith('room-types/') && method==='PATCH') {
-   await requireUser(['manager']);const code=z.enum(['STD','DLX','STE']).parse(path.split('/')[1]);
-   const data=z.object({baseRate:z.number().min(0).max(99999999.99).refine(v=>Math.abs(v*100-Math.round(v*100))<0.00001),isActive:z.boolean()}).parse(await body());
-   await transaction(async db=>{await db.query('UPDATE room_types SET base_rate=$1,is_active=$2 WHERE type_code=$3',[data.baseRate,data.isActive,code]);await audit(db,actor,'room_type.update',code);});return json({ok:true});
-  }
-  if(path==='quality' && method==='GET') {
-   await requireUser(['manager','steward']);
-   return json({duplicates:(await pool.query('SELECT lower(email) AS email,count(*)::int AS count FROM guests GROUP BY lower(email) HAVING count(*)>1')).rows,audit:(await pool.query('SELECT l.*,a.role FROM audit_log l LEFT JOIN accounts a USING(account_id) ORDER BY l.id DESC LIMIT 100')).rows});
-  }
-  throw new HttpError(404,'Не найдено');
- } catch(error) {
-  if(error instanceof HttpError)return json({error:error.message},error.status);
-  if(error instanceof z.ZodError)return json({error:'Проверьте поля формы',fields:error.flatten()},400);
-  const code=(error as {code?:string}).code;
-  if(code==='23P01')return json({error:'Номер уже занят на выбранные даты'},409);
-  if(code==='23505')return json({error:'Запись с такими данными уже существует'},409);
-  if(code==='23503')return json({error:'Связанная запись не существует или используется'},409);
-  if(code==='40P01'||code==='40001')return json({error:'Данные изменились одновременно. Повторите запрос'},409);
-  console.error('Hotel API error',error);return json({error:'Сервис временно недоступен'},500);
- }
 }
-export {handle as GET,handle as POST,handle as PATCH};
+export { handle as GET, handle as POST, handle as PATCH };
