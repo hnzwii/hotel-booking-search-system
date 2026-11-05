@@ -185,7 +185,8 @@ For backups, use the commands above with `-p bis-hotel -f compose.server.yaml`. 
 
 ### Current deployment
 
-- Address: `http://192.168.1.138:3001` (local network).
+- Public address: `https://podvallove.org` through Cloudflare Tunnel.
+- Origin: `http://localhost:3001`, bound to loopback only. Direct LAN access on port 3001 is disabled.
 - Server directory: `/home/ofeerist/bis-hotel`.
 - Compose project: `bis-hotel`.
 - Database volume: `bis-hotel_hotel_data`.
@@ -193,7 +194,7 @@ For backups, use the commands above with `-p bis-hotel -f compose.server.yaml`. 
 - Server account passwords are generated during initial deployment and stored in the server `.env` (mode `0600`); they differ from the local demo password.
 - Verified on November 5, 2026: page and health endpoint, manager login/logout, six rooms and three available room categories.
 
-### Prepared Cloudflare domain settings
+### Cloudflare domain settings
 
 For the `podvallove.org` route pointing to `http://localhost:3001`, apply these settings to the server `.env` and recreate the app container:
 
@@ -208,4 +209,4 @@ COOKIE_SECURE=true
 docker compose -p bis-hotel -f compose.server.yaml up -d --no-deps app
 ```
 
-This disables direct LAN access on port 3001 and serves browser sessions through the HTTPS domain. These settings are prepared but have not yet been applied to the server.
+This disables direct LAN access on port 3001 and serves browser sessions through the HTTPS domain. These settings are deployed. HTTPS access and secure session cookies were verified on November 5, 2026.
