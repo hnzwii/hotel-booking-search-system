@@ -48,7 +48,7 @@ docker compose down
 
 `docker compose down` preserves the database volume. Run `docker compose up --build -d` after updating the project.
 
-The standalone production app is covered by the integration tests. The Docker containers themselves have not been run in the development environment because Docker daemon access was unavailable.
+The standalone production app is covered by the integration tests. Docker deployment has also been verified on the LAN server described below: the app and database are healthy, migrations and seed complete successfully, and login, inventory and availability work through HTTP.
 
 ## Demo accounts
 
@@ -160,3 +160,35 @@ For the embedded database, use `pg_dump` if matching PostgreSQL client tools are
 - **Demo password did not change:** seed intentionally keeps existing accounts. Use the password from their initial creation.
 - **Docker permission denied:** the current OS user needs Docker daemon access. The no-Docker setup above is an alternative.
 - **Embedded PostgreSQL cannot start:** use a supported OS/architecture and run as a regular user. Alternatively, use PostgreSQL 17/18 or Compose and configure `DATABASE_URL`.
+
+## LAN server deployment
+
+`compose.server.yaml` runs a separate deployment with automatic database/app restart and no published database port. It serves plain HTTP on the configured LAN address. For an HTTPS reverse proxy, use its origin and set `COOKIE_SECURE` to `true` in the server Compose file.
+
+On the server, keep an untracked `.env` with randomly generated `POSTGRES_PASSWORD` and `DEMO_PASSWORD`, plus:
+
+```dotenv
+APP_BIND_IP=192.168.1.138
+APP_PORT=3001
+APP_ORIGIN=http://192.168.1.138:3001
+```
+
+Start or update the deployment:
+
+```bash
+docker compose -p bis-hotel -f compose.server.yaml up --build -d
+docker compose -p bis-hotel -f compose.server.yaml ps
+docker compose -p bis-hotel -f compose.server.yaml logs --tail=100 app migrate
+```
+
+For backups, use the commands above with `-p bis-hotel -f compose.server.yaml`. Keep the server `.env` and database volume across updates. Changing `DEMO_PASSWORD` does not reset existing account passwords. The SSH password is not part of the deployment files.
+
+### Current deployment
+
+- Address: `http://192.168.1.138:3001` (local network).
+- Server directory: `/home/ofeerist/bis-hotel`.
+- Compose project: `bis-hotel`.
+- Database volume: `bis-hotel_hotel_data`.
+- Both app and database use `restart: unless-stopped`.
+- Server account passwords are generated during initial deployment and stored in the server `.env` (mode `0600`); they differ from the local demo password.
+- Verified on November 5, 2026: page and health endpoint, manager login/logout, six rooms and three available room categories.
