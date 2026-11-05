@@ -1,0 +1,14 @@
+export type User={account_id:string,email:string,role:'guest'|'reception'|'manager'|'housekeeping'|'steward',guest_id:string|null};
+export type RoomType={type_code:string,type_name:string,capacity:number,base_rate:string,is_active:boolean,available:number};
+export type Room={room_id:number,room_number:string,type_code:string,operational_status:'ready'|'maintenance'};
+export type Booking={booking_id:string,guest_id:string,room_id:number,check_in:string,check_out:string,status:string,booked_rate:string,special_request:string|null,room_number:string,type_code:string,type_name:string,full_name?:string,email?:string,total?:string};
+export type Guest={guest_id:string,full_name:string,email:string,correction_allowed:boolean};
+export type Quality={duplicates:{email:string,count:number}[],audit:{id:string,action:string,entity_id:string,role:string,created_at:string}[]};
+export const money=(value:string|number)=>new Intl.NumberFormat('ru-RU',{style:'currency',currency:'KZT',maximumFractionDigits:0}).format(Number(value));
+export const dateLabel=(value:string)=>new Intl.DateTimeFormat('ru-RU',{day:'numeric',month:'short',timeZone:'UTC'}).format(new Date(value.slice(0,10)+'T00:00:00Z'));
+export const roles={guest:'Гость',reception:'Ресепшен',manager:'Менеджер',housekeeping:'Хаускипинг',steward:'Качество данных'};
+export const statuses:Record<string,string>={confirmed:'Подтверждено',cancelled:'Отменено',completed:'Завершено'};
+export async function api<T>(path:string,method='GET',body?:unknown,headers?:Record<string,string>):Promise<T> {
+ const result=await fetch(`/api/${path}`,{method,headers:{'Content-Type':'application/json',...headers},body:body===undefined?undefined:JSON.stringify(body),cache:'no-store'});
+ const data=await result.json();if(!result.ok) throw new Error(data.error||'Не удалось выполнить запрос');return data;
+}
