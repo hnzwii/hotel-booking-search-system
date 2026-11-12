@@ -1,3 +1,4 @@
+import { staffRequest } from "@/lib/server/staff";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { pool, transaction } from "@/lib/server/db";
@@ -90,7 +91,7 @@ async function handle(
         data.password,
         account?.password_hash || fallback,
       );
-      if (!account || !valid)
+      if (!account || !account.is_active || !valid)
         throw new HttpError(401, "Incorrect email or password");
       await startSession(account.account_id);
       return json({ ok: true });
@@ -104,12 +105,10 @@ async function handle(
           "INSERT INTO guests(guest_id,full_name,email) VALUES($1,$2,$3)",
           [guestId, data.fullName, data.email],
         );
-        await db.query("INSERT INTO accounts VALUES($1,$2,$3,'guest',$4)", [
-          id,
-          data.email,
-          hashPassword(data.password),
-          guestId,
-        ]);
+        await db.query(
+          "INSERT INTO accounts(account_id,email,password_hash,role,guest_id) VALUES($1,$2,$3,'guest',$4)",
+          [id, data.email, hashPassword(data.password), guestId],
+        );
         return id;
       });
       await startSession(accountId);
@@ -134,6 +133,8 @@ async function handle(
       });
     }
     const actor = await requireUser();
+    const staffResult = await staffRequest(actor, path, method, body);
+    if (staffResult !== undefined) return json(staffResult);
     if (path === "profile" && method === "GET")
       return json({
         profile: actor.guest_id
@@ -157,7 +158,7 @@ async function handle(
       return json({ ok: true });
     }
     if (path === "bookings" && method === "POST") {
-      await requireUser(["guest", "reception", "manager"]);
+      await requireUser(["admin", "guest", "reception", "manager"]);
       return json(
         await createBooking(
           actor,
@@ -168,7 +169,13 @@ async function handle(
       );
     }
     if (path === "bookings" && method === "GET") {
-      await requireUser(["guest", "reception", "manager", "housekeeping"]);
+      await requireUser([
+        "admin",
+        "guest",
+        "reception",
+        "manager",
+        "housekeeping",
+      ]);
       const arrival = url.searchParams.get("arrival");
       if (arrival) dateValue.parse(arrival);
       if (actor.role === "housekeeping")
@@ -190,7 +197,7 @@ async function handle(
       });
     }
     if (path.startsWith("bookings/") && method === "PATCH") {
-      await requireUser(["manager"]);
+      await requireUser(["admin", "manager"]);
       const id = path.split("/")[1];
       const data = z
         .object({
@@ -211,6 +218,8 @@ async function handle(
         if (!old) throw new HttpError(404, "Booking not found");
         if (old.status !== "confirmed")
           throw new HttpError(409, "Only confirmed bookings can be changed");
+        if (old.checked_in_at)
+          throw new HttpError(409, "Use check-out for an occupied stay");
         const checkIn = data.checkIn || old.check_in,
           checkOut = data.checkOut || old.check_out;
         checkDates(
@@ -259,7 +268,7 @@ async function handle(
       return json({ ok: true });
     }
     if (path === "guests" && method === "GET") {
-      await requireUser(["reception", "manager", "steward"]);
+      await requireUser(["admin", "reception", "manager", "steward"]);
       return json({
         guests: (
           await pool.query(
@@ -269,7 +278,7 @@ async function handle(
       });
     }
     if (path.startsWith("guests/") && method === "PATCH") {
-      await requireUser(["manager", "steward"]);
+      await requireUser(["admin", "manager", "steward"]);
       const id = path.split("/")[1];
       const data = guestFields.parse(await body());
       await transaction(async (db) => {
@@ -300,7 +309,7 @@ async function handle(
       return json({ ok: true });
     }
     if (path === "correction-permissions" && method === "POST") {
-      await requireUser(["manager"]);
+      await requireUser(["admin", "manager"]);
       const { guestId } = z
         .object({ guestId: z.string().max(12) })
         .parse(await body());
@@ -314,7 +323,7 @@ async function handle(
       return json({ ok: true });
     }
     if (path === "inventory" && method === "GET") {
-      await requireUser(["manager", "reception"]);
+      await requireUser(["admin", "manager", "reception"]);
       return json({
         rooms: (await pool.query("SELECT * FROM rooms ORDER BY room_number"))
           .rows,
@@ -323,7 +332,7 @@ async function handle(
       });
     }
     if (path === "rooms" && method === "POST") {
-      await requireUser(["manager"]);
+      await requireUser(["admin", "manager"]);
       const data = z
         .object({
           roomNumber: z.string().trim().min(1).max(10),
@@ -342,7 +351,7 @@ async function handle(
       return json({ ok: true }, 201);
     }
     if (path.startsWith("rooms/") && method === "PATCH") {
-      await requireUser(["manager"]);
+      await requireUser(["admin", "manager"]);
       const id = z.coerce.number().int().positive().parse(path.split("/")[1]);
       const data = z
         .object({ operationalStatus: z.enum(["ready", "maintenance"]) })
@@ -360,7 +369,7 @@ async function handle(
           data.operationalStatus === "maintenance" &&
           (
             await db.query(
-              "SELECT 1 FROM bookings WHERE room_id=$1 AND status='confirmed' AND check_out>$2",
+              "SELECT 1 FROM bookings WHERE room_id=$1 AND status='confirmed' AND (check_out>$2 OR checked_in_at IS NOT NULL)",
               [id, hotelToday()],
             )
           ).rowCount
@@ -378,7 +387,7 @@ async function handle(
       return json({ ok: true });
     }
     if (path.startsWith("room-types/") && method === "PATCH") {
-      await requireUser(["manager"]);
+      await requireUser(["admin", "manager"]);
       const code = z.enum(["STD", "DLX", "STE"]).parse(path.split("/")[1]);
       const data = z
         .object({
@@ -400,7 +409,7 @@ async function handle(
       return json({ ok: true });
     }
     if (path === "quality" && method === "GET") {
-      await requireUser(["manager", "steward"]);
+      await requireUser(["admin", "manager", "steward"]);
       return json({
         duplicates: (
           await pool.query(

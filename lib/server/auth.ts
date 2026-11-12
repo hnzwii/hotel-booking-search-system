@@ -3,7 +3,7 @@ import { cookies } from "next/headers";
 import { pool } from "./db";
 import { HttpError } from "./validation";
 export type Role =
-  "guest" | "reception" | "housekeeping" | "manager" | "steward";
+  "admin" | "guest" | "reception" | "housekeeping" | "manager" | "steward";
 export type Actor = {
   account_id: string;
   email: string;
@@ -18,7 +18,7 @@ export async function currentUser(): Promise<Actor | null> {
   return (
     (
       await pool.query(
-        `SELECT a.account_id,a.email,a.role,a.guest_id FROM sessions s JOIN accounts a USING(account_id) WHERE s.token_hash=$1 AND s.expires_at>now()`,
+        `SELECT a.account_id,a.email,a.role,a.guest_id FROM sessions s JOIN accounts a USING(account_id) WHERE s.token_hash=$1 AND s.expires_at>now() AND a.is_active`,
         [digest(token)],
       )
     ).rows[0] || null

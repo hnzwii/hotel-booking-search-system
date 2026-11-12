@@ -13,6 +13,7 @@ import {
   Users,
   UserRound,
 } from "lucide-react";
+import { StaffPanel } from "@/components/hotel/staff-panels";
 import { Dialog } from "@/components/hotel/dialog";
 import {
   api,
@@ -28,8 +29,17 @@ import {
   type Quality,
 } from "@/components/hotel/types";
 type Tab =
-  "search" | "bookings" | "guests" | "inventory" | "quality" | "profile";
+  | "staff"
+  | "housekeeping"
+  | "search"
+  | "bookings"
+  | "guests"
+  | "inventory"
+  | "quality"
+  | "profile";
 const titles: Record<Tab, string> = {
+  staff: "Staff accounts",
+  housekeeping: "Housekeeping",
   search: "Find a room",
   bookings: "Bookings",
   guests: "Guests",
@@ -38,6 +48,8 @@ const titles: Record<Tab, string> = {
   profile: "My profile",
 };
 const subtitles: Record<Tab, string> = {
+  staff: "Create staff accounts, assign roles and manage access.",
+  housekeeping: "Track room cleaning and readiness for arrival.",
   search: "Select dates and the number of guests.",
   bookings: "View bookings and filter arrivals by date.",
   guests: "View and update guest contact details.",
@@ -92,8 +104,11 @@ export default function HotelPage() {
     [revision, setRevision] = useState(0);
   const requestRef = useRef<{ payload: string; key: string } | null>(null);
   const staff = user && user.role !== "guest";
+  const canManage = !!user && ["admin", "manager"].includes(user.role);
+  const canReceive =
+    !!user && ["admin", "manager", "reception"].includes(user.role);
   const canBook =
-    !user || ["guest", "reception", "manager"].includes(user.role);
+    !user || ["admin", "guest", "reception", "manager"].includes(user.role);
   const refresh = () => setRevision((n) => n + 1);
   async function action(fn: () => Promise<void>) {
     setBusy(true);
@@ -115,7 +130,7 @@ export default function HotelPage() {
         current === "search"
           ? data.user!.role === "steward"
             ? "quality"
-            : "bookings"
+            : "housekeeping"
           : current,
       );
     }
@@ -203,8 +218,11 @@ export default function HotelPage() {
       setAuth(null);
       setAuthPassword("");
       requestRef.current = null;
-      if (person && !["guest", "reception", "manager"].includes(person.role))
-        setTab(person.role === "steward" ? "quality" : "bookings");
+      if (
+        person &&
+        !["admin", "guest", "reception", "manager"].includes(person.role)
+      )
+        setTab(person.role === "steward" ? "quality" : "housekeeping");
       setMessage("Signed in successfully");
     });
   }
@@ -245,6 +263,20 @@ export default function HotelPage() {
   }
   const nav: { id: Tab; label: string; icon: typeof Search; show: boolean }[] =
     [
+      {
+        id: "staff",
+        label: "Staff accounts",
+        icon: Users,
+        show: user?.role === "admin",
+      },
+      {
+        id: "housekeeping",
+        label: "Housekeeping",
+        icon: DoorOpen,
+        show:
+          !!user &&
+          ["admin", "manager", "reception", "housekeeping"].includes(user.role),
+      },
       { id: "search", label: "Search rooms", icon: Search, show: !!canBook },
       {
         id: "bookings",
@@ -256,19 +288,21 @@ export default function HotelPage() {
         id: "guests",
         label: "Guests",
         icon: Users,
-        show: !!user && ["reception", "manager", "steward"].includes(user.role),
+        show:
+          !!user &&
+          ["admin", "reception", "manager", "steward"].includes(user.role),
       },
       {
         id: "inventory",
         label: "Rooms and rates",
         icon: DoorOpen,
-        show: !!user && ["reception", "manager"].includes(user.role),
+        show: !!user && ["admin", "reception", "manager"].includes(user.role),
       },
       {
         id: "quality",
         label: "Data quality",
         icon: ShieldCheck,
-        show: !!user && ["manager", "steward"].includes(user.role),
+        show: !!user && ["admin", "manager", "steward"].includes(user.role),
       },
       {
         id: "profile",
@@ -364,6 +398,13 @@ export default function HotelPage() {
               <Check size={18} />
               {message}
             </div>
+          )}
+          {user && (tab === "staff" || tab === "housekeeping") && (
+            <StaffPanel
+              key={`${user.account_id}-${tab}`}
+              user={user}
+              mode={tab}
+            />
           )}
           {tab === "search" && (
             <>
@@ -551,7 +592,8 @@ export default function HotelPage() {
                         {user?.role !== "housekeeping" && <th>Price</th>}
                         <th>Status</th>
                         <th>Special request</th>
-                        {user?.role === "manager" && <th>Actions</th>}
+                        {canManage && <th>Actions</th>}
+                        {canReceive && <th>Reception</th>}
                       </tr>
                     </thead>
                     <tbody>
@@ -581,17 +623,23 @@ export default function HotelPage() {
                           )}
                           <td>
                             <span className={`badge ${b.status}`}>
-                              {statuses[b.status]}
+                              {b.status === "confirmed" && b.checked_in_at
+                                ? "Checked in"
+                                : statuses[b.status]}
                             </span>
                           </td>
                           <td className="request-cell">
                             {b.special_request || "—"}
                           </td>
-                          {user?.role === "manager" && (
+                          {canManage && (
                             <td>
                               <button
                                 className="text-button"
-                                disabled={busy || b.status !== "confirmed"}
+                                disabled={
+                                  busy ||
+                                  b.status !== "confirmed" ||
+                                  !!b.checked_in_at
+                                }
                                 onClick={() =>
                                   action(async () => {
                                     const d = await api<{
@@ -605,6 +653,37 @@ export default function HotelPage() {
                               >
                                 Edit
                               </button>
+                            </td>
+                          )}
+                          {canReceive && (
+                            <td>
+                              {b.status === "confirmed" && (
+                                <button
+                                  className="text-button"
+                                  disabled={
+                                    busy ||
+                                    (!b.checked_in_at &&
+                                      (today < b.check_in ||
+                                        today >= b.check_out))
+                                  }
+                                  onClick={() =>
+                                    action(async () => {
+                                      await api(
+                                        `bookings/${b.booking_id}/${b.checked_in_at ? "check-out" : "check-in"}`,
+                                        "POST",
+                                      );
+                                      refresh();
+                                      setMessage(
+                                        b.checked_in_at
+                                          ? "Guest checked out; room needs cleaning"
+                                          : "Guest checked in",
+                                      );
+                                    })
+                                  }
+                                >
+                                  {b.checked_in_at ? "Check out" : "Check in"}
+                                </button>
+                              )}
                             </td>
                           )}
                         </tr>
@@ -637,7 +716,7 @@ export default function HotelPage() {
                         <small>{g.guest_id}</small>
                       </td>
                       <td className="table-actions">
-                        {(user?.role === "manager" ||
+                        {(canManage ||
                           (user?.role === "steward" &&
                             g.correction_allowed)) && (
                           <button
@@ -647,7 +726,7 @@ export default function HotelPage() {
                             Edit
                           </button>
                         )}
-                        {user?.role === "manager" && (
+                        {canManage && (
                           <button
                             disabled={busy || g.correction_allowed}
                             className="text-button"
@@ -721,7 +800,7 @@ export default function HotelPage() {
                         step="0.01"
                         defaultValue={t.base_rate}
                         required
-                        disabled={user?.role !== "manager"}
+                        disabled={!canManage}
                       />
                     </label>
                     <label className="checkbox">
@@ -729,11 +808,11 @@ export default function HotelPage() {
                         name="active"
                         type="checkbox"
                         defaultChecked={t.is_active}
-                        disabled={user?.role !== "manager"}
+                        disabled={!canManage}
                       />
                       Available for booking
                     </label>
-                    {user?.role === "manager" && (
+                    {canManage && (
                       <button className="button secondary" disabled={busy}>
                         Save rate
                       </button>
@@ -752,7 +831,7 @@ export default function HotelPage() {
                       <th>Room</th>
                       <th>Room type</th>
                       <th>Condition</th>
-                      {user?.role === "manager" && <th>Action</th>}
+                      {canManage && <th>Action</th>}
                     </tr>
                   </thead>
                   <tbody>
@@ -771,7 +850,7 @@ export default function HotelPage() {
                               : "Maintenance"}
                           </span>
                         </td>
-                        {user?.role === "manager" && (
+                        {canManage && (
                           <td>
                             <button
                               disabled={busy}
@@ -800,7 +879,7 @@ export default function HotelPage() {
                   </tbody>
                 </table>
               </div>
-              {user?.role === "manager" && (
+              {canManage && (
                 <form
                   className="panel inline-form"
                   onSubmit={(e) => {

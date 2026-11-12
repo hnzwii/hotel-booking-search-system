@@ -1,7 +1,8 @@
 export type User = {
   account_id: string;
   email: string;
-  role: "guest" | "reception" | "manager" | "housekeeping" | "steward";
+  role:
+    "admin" | "guest" | "reception" | "manager" | "housekeeping" | "steward";
   guest_id: string | null;
 };
 export type RoomType = {
@@ -19,6 +20,8 @@ export type Room = {
   operational_status: "ready" | "maintenance";
 };
 export type Booking = {
+  checked_in_at: string | null;
+  checked_out_at: string | null;
   booking_id: string;
   guest_id: string;
   room_id: number;
@@ -63,6 +66,7 @@ export const dateLabel = (value: string) =>
     timeZone: "UTC",
   }).format(new Date(value.slice(0, 10) + "T00:00:00Z"));
 export const roles = {
+  admin: "Administrator",
   guest: "Guest",
   reception: "Reception",
   manager: "Manager",

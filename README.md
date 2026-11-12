@@ -56,9 +56,10 @@ All demo accounts initially use `DEMO_PASSWORD` from `.env`. The example passwor
 
 | Email                      | Role         | Access                                                                                                           |
 | -------------------------- | ------------ | ---------------------------------------------------------------------------------------------------------------- |
+| `admin@hotel.local` | Administrator | All manager operations; create staff accounts, change staff roles, deactivate/reactivate staff |
 | `guest@hotel.local`        | Guest        | Search, create a booking, own bookings and profile name                                                          |
-| `reception@hotel.local`    | Reception    | Guest contacts, bookings, arrivals, new bookings, view inventory                                                 |
-| `housekeeping@hotel.local` | Housekeeping | Confirmed booking room, dates and requests; no guest names, emails or prices                                     |
+| `reception@hotel.local`    | Reception    | Guest contacts, bookings, arrivals, new bookings, check-in/check-out, view inventory and cleaning                                                 |
+| `housekeeping@hotel.local` | Housekeeping | Room cleaning workflow, occupancy, confirmed booking dates and requests; no guest names, emails or prices                                     |
 | `manager@hotel.local`      | Manager      | Edit/cancel/complete bookings, move within the same room type, manage inventory and rates, authorize corrections |
 | `steward@hotel.local`      | Data steward | Duplicate-contact checks, audit log, authorized contact corrections                                              |
 
@@ -90,7 +91,7 @@ Guest contact email and account sign-in email are separate. Editing a contact do
 - A room with confirmed bookings ending after today cannot be put under maintenance until those bookings are moved or cancelled.
 - Booking history is preserved. Foreign keys restrict deletion of referenced parent records.
 
-Payment and card data are outside the project scope. Confirmation is shown in the UI. Email/SMS delivery, password recovery and staff account registration are not implemented.
+Payment and card data are outside the project scope. Confirmation is shown in the UI. Email/SMS delivery, password recovery and public staff registration are not implemented.
 
 ## Project structure
 
@@ -210,3 +211,14 @@ docker compose -p bis-hotel -f compose.server.yaml up -d --no-deps app
 ```
 
 This disables direct LAN access on port 3001 and serves browser sessions through the HTTPS domain. These settings are deployed. HTTPS access and secure session cookies were verified on November 5, 2026.
+
+## Staff operations
+
+After updating, run `npm run db:migrate` and `npm run db:seed` to apply migration 003 and create `admin@hotel.local` with `DEMO_PASSWORD`. Existing accounts and passwords are preserved.
+
+- **Administrator:** all manager permissions plus the **Staff accounts** screen. Create manager, reception, housekeeping or data steward accounts, change their roles and enable/disable access. Changes revoke the employee's existing sessions. Guest and administrator accounts cannot be modified through this screen; public registration still creates guests only.
+- **Manager:** bookings, rooms, maintenance, rates, guest corrections and audit history; also check-in/check-out and cleaning operations.
+- **Reception:** create bookings, view guests and inventory, check guests in and out from **Bookings**, and view the cleaning board. Cannot edit rates, manage staff or change cleaning status.
+- **Housekeeping:** **Housekeeping** shows room occupancy and cleaning status without guest contacts or prices. The workflow is **clean → dirty → cleaning → clean**. Rooms under maintenance cannot be marked clean.
+
+Check-in is available from the arrival date until before the departure date, requires a ready, clean, unoccupied room, and keeps the booking confirmed so it still blocks availability. Occupied stays cannot be cancelled or moved through the generic booking editor. Check-out requires prior check-in, permits early departure, completes the booking and marks the room dirty in one transaction. Repeated check-in/check-out attempts return a conflict. Cleaning does not block advance reservations, but always blocks check-in until finished. Occupied rooms cannot be put under maintenance, including overdue stays. Every staff mutation is audited.

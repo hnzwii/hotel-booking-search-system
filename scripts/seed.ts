@@ -32,6 +32,7 @@ await transaction(async (db) => {
     "INSERT INTO guests(guest_id,full_name,email) VALUES('GST-DEMO','Anna Kim','guest@hotel.local') ON CONFLICT DO NOTHING",
   );
   for (const role of [
+    "admin",
     "guest",
     "reception",
     "housekeeping",
@@ -39,7 +40,7 @@ await transaction(async (db) => {
     "steward",
   ]) {
     await db.query(
-      "INSERT INTO accounts VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING",
+      "INSERT INTO accounts(account_id,email,password_hash,role,guest_id) VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING",
       [
         randomUUID(),
         `${role}@hotel.local`,
@@ -51,4 +52,4 @@ await transaction(async (db) => {
   }
 });
 await pool.end();
-console.log("Demo rooms and five accounts ready (existing accounts unchanged)");
+console.log("Demo rooms and six accounts ready (existing accounts unchanged)");

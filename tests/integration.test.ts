@@ -338,4 +338,210 @@ await test("origin protection and logout invalidate the session", async () => {
   assert.equal((await other.call("bookings")).status, 401);
 });
 
+await test("admin staff access, role changes and revoked sessions", async () => {
+  const admin = new Browser();
+  await admin.login("admin");
+  for (const browser of [guest, manager, reception, housekeeping, steward]) {
+    assert.equal((await browser.call("staff")).status, 403);
+    assert.equal((await browser.call("staff", "POST", {})).status, 403);
+  }
+  const email = "new-staff@example.test";
+  assert.equal(
+    (
+      await admin.call("staff", "POST", {
+        email,
+        password: "TestingStaff2026!",
+        role: "admin",
+      })
+    ).status,
+    400,
+  );
+  assert.equal(
+    (
+      await admin.call("staff", "POST", {
+        email,
+        password: "TestingStaff2026!",
+        role: "reception",
+      })
+    ).status,
+    200,
+  );
+  const employee = new Browser();
+  assert.equal(
+    (
+      await employee.call("login", "POST", {
+        email,
+        password: "TestingStaff2026!",
+      })
+    ).status,
+    200,
+  );
+  const accounts = (await admin.call("staff")).data.accounts;
+  assert.ok(
+    accounts.every(
+      (a: Record<string, unknown>) => !Object.hasOwn(a, "password_hash"),
+    ),
+  );
+  const id = accounts.find(
+    (a: { email: string }) => a.email === email,
+  ).account_id;
+  assert.equal(
+    (
+      await admin.call(`staff/${id}`, "PATCH", {
+        role: "housekeeping",
+        isActive: true,
+      })
+    ).status,
+    200,
+  );
+  assert.equal((await employee.call("guests")).status, 401);
+  assert.equal(
+    (
+      await employee.call("login", "POST", {
+        email,
+        password: "TestingStaff2026!",
+      })
+    ).status,
+    200,
+  );
+  assert.equal((await employee.call("guests")).status, 403);
+  assert.equal(
+    (
+      await admin.call(`staff/${id}`, "PATCH", {
+        role: "housekeeping",
+        isActive: false,
+      })
+    ).status,
+    200,
+  );
+  assert.equal((await employee.call("housekeeping")).status, 401);
+  assert.equal(
+    (
+      await employee.call("login", "POST", {
+        email,
+        password: "TestingStaff2026!",
+      })
+    ).status,
+    401,
+  );
+  assert.equal((await admin.call("inventory")).status, 200);
+});
+await test("reception stay lifecycle and housekeeping readiness", async () => {
+  await manager.call("rooms", "POST", { roomNumber: "OPS", typeCode: "STD" });
+  const room = (
+    await pool.query("SELECT room_id FROM rooms WHERE room_number='OPS'")
+  ).rows[0];
+  await pool.query(
+    "INSERT INTO bookings(booking_id,guest_id,room_id,check_in,check_out,booked_rate) VALUES('BK-OPS',$1,$2,$3,$4,25000)",
+    [guestId, room.room_id, today, date(1)],
+  );
+  const endpoint = "bookings/BK-OPS";
+  for (const browser of [guest, housekeeping, steward])
+    assert.equal(
+      (await browser.call(`${endpoint}/check-in`, "POST")).status,
+      403,
+    );
+  assert.equal(
+    (await reception.call(`${endpoint}/check-out`, "POST")).status,
+    409,
+  );
+  assert.equal(
+    (
+      await reception.call(`housekeeping/${room.room_id}`, "PATCH", {
+        status: "dirty",
+      })
+    ).status,
+    403,
+  );
+  assert.equal(
+    (
+      await housekeeping.call(`housekeeping/${room.room_id}`, "PATCH", {
+        status: "dirty",
+      })
+    ).status,
+    200,
+  );
+  assert.equal(
+    (await reception.call(`${endpoint}/check-in`, "POST")).status,
+    409,
+  );
+  assert.equal(
+    (
+      await housekeeping.call(`housekeeping/${room.room_id}`, "PATCH", {
+        status: "clean",
+      })
+    ).status,
+    409,
+  );
+  for (const status of ["cleaning", "clean"])
+    assert.equal(
+      (
+        await housekeeping.call(`housekeeping/${room.room_id}`, "PATCH", {
+          status,
+        })
+      ).status,
+      200,
+    );
+  assert.equal(
+    (await reception.call(`${endpoint}/check-in`, "POST")).status,
+    200,
+  );
+  assert.equal(
+    (await reception.call(`${endpoint}/check-in`, "POST")).status,
+    409,
+  );
+  assert.equal(
+    (await manager.call(endpoint, "PATCH", { status: "cancelled" })).status,
+    409,
+  );
+  assert.equal(
+    (
+      await manager.call(`rooms/${room.room_id}`, "PATCH", {
+        operationalStatus: "maintenance",
+      })
+    ).status,
+    409,
+  );
+  const board = (await housekeeping.call("housekeeping")).data.rooms;
+  assert.ok(
+    board.find(
+      (r: { room_id: number; occupied: boolean }) => r.room_id === room.room_id,
+    ).occupied,
+  );
+  assert.ok(
+    board.every((r: Record<string, unknown>) =>
+      Object.keys(r).every((k) =>
+        [
+          "room_id",
+          "room_number",
+          "operational_status",
+          "cleaning_status",
+          "occupied",
+        ].includes(k),
+      ),
+    ),
+  );
+  assert.equal(
+    (await reception.call(`${endpoint}/check-out`, "POST")).status,
+    200,
+  );
+  assert.equal(
+    (await reception.call(`${endpoint}/check-out`, "POST")).status,
+    409,
+  );
+  assert.equal(
+    (
+      await pool.query("SELECT cleaning_status FROM rooms WHERE room_id=$1", [
+        room.room_id,
+      ])
+    ).rows[0].cleaning_status,
+    "dirty",
+  );
+  const booking = (
+    await pool.query("SELECT * FROM bookings WHERE booking_id='BK-OPS'")
+  ).rows[0];
+  assert.equal(booking.status, "completed");
+  assert.ok(booking.checked_in_at && booking.checked_out_at);
+  assert.equal((await guest.call("housekeeping")).status, 403);
+});
 await pool.end();
