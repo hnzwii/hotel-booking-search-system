@@ -1,4 +1,5 @@
 import { staffRequest } from "@/lib/server/staff";
+import { createPayment, getPayments, getPayment } from "@/lib/server/payments";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { pool, transaction } from "@/lib/server/db";
@@ -178,6 +179,8 @@ async function handle(
       ]);
       const arrival = url.searchParams.get("arrival");
       if (arrival) dateValue.parse(arrival);
+      if (actor.role === "guest" && !actor.guest_id)
+        throw new HttpError(403, "Guest profile is required");
       if (actor.role === "housekeeping")
         return json({
           bookings: (
@@ -196,9 +199,11 @@ async function handle(
         ).rows,
       });
     }
-    if (path.startsWith("bookings/") && method === "PATCH") {
+    if (/^bookings\/[^/]+$/.test(path) && method === "PATCH") {
       await requireUser(["admin", "manager"]);
       const id = path.split("/")[1];
+      if (id.length > 12)
+        throw new HttpError(400, "Invalid booking ID");
       const data = z
         .object({
           status: z.enum(["confirmed", "cancelled", "completed"]),
@@ -266,6 +271,20 @@ async function handle(
         await audit(db, actor, "booking.update", id);
       });
       return json({ ok: true });
+    }
+    if (path === "payments" && method === "POST") {
+      await requireUser(["admin", "guest", "reception", "manager"]);
+      const payment = await createPayment(actor, await body());
+      return json({ payment }, 201);
+    }
+    if (path === "payments" && method === "GET") {
+      await requireUser(["admin", "guest", "reception", "manager"]);
+      return json(await getPayments(actor));
+    }
+    if (/^payments\/[^/]+$/.test(path) && method === "GET") {
+      await requireUser(["admin", "guest", "reception", "manager"]);
+      const paymentId = path.split("/")[1];
+      return json(await getPayment(actor, paymentId));
     }
     if (path === "guests" && method === "GET") {
       await requireUser(["admin", "reception", "manager", "steward"]);
