@@ -398,6 +398,10 @@ td small {
   background: #eaf4e8;
   color: #37633b;
 }
+.badge.pending {
+  background: #fff2d5;
+  color: #725017;
+}
 .badge.cancelled {
   background: #f8eae8;
   color: #8e4036;
@@ -500,6 +504,26 @@ dialog::backdrop {
   gap: 12px;
   padding: 12px;
   background: #f5f5f5;
+}
+.payment-reference {
+  overflow-wrap: anywhere;
+}
+.demo-card {
+  display: grid;
+  min-width: 0;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid #ddd;
+}
+.demo-card legend {
+  padding: 0 4px;
+  font-weight: 600;
+}
+.demo-card input:read-only {
+  background: #f5f5f5;
+}
+.demo-card .inline-form {
+  margin-top: 0;
 }
 .total {
   display: flex;

@@ -50,6 +50,7 @@ const guest = new Browser(),
   other = new Browser();
 let today = "",
   bookingId = "",
+  staffBookingId = "",
   guestId = "";
 const date = (offset: number) => {
   const d = new Date(today + "T00:00:00Z");
@@ -107,6 +108,7 @@ await test("booking, idempotent replay and exact-duplicate detection", async () 
   const key = randomUUID();
   const r = await guest.call("bookings", "POST", stay(), key);
   assert.equal(r.status, 201);
+  assert.equal(r.data.booking.status, "pending");
   bookingId = r.data.booking.booking_id;
   const retry = await guest.call("bookings", "POST", stay(), key);
   assert.equal(retry.data.booking.booking_id, bookingId);
@@ -152,6 +154,19 @@ await test("guest ownership and all server-side role boundaries", async () => {
   assert.equal((await anonymous.call("bookings")).status, 401);
 });
 await test("housekeeping response excludes guest and financial information", async () => {
+  const created = await reception.call(
+    "bookings",
+    "POST",
+    {
+      ...stay(8),
+      fullName: "Reception Test Guest",
+      email: "reception-guest@example.test",
+    },
+    randomUUID(),
+  );
+  assert.equal(created.status, 201);
+  assert.equal(created.data.booking.status, "confirmed");
+  staffBookingId = created.data.booking.booking_id;
   const rows = (await housekeeping.call("bookings")).data.bookings;
   assert.equal(rows.length, 1);
   for (const key of ["email", "full_name", "guest_id", "booked_rate", "total"])
@@ -171,6 +186,41 @@ await test("booked price is preserved when the base rate changes", async () => {
   assert.equal(
     Number((await guest.call("bookings")).data.bookings[0].booked_rate),
     25000,
+  );
+});
+await test("payment is owned, priced from the booking and safe to retry", async () => {
+  const payload = { bookingId, method: "kaspi_qr", amount: 1 };
+  assert.equal((await other.call("payments", "POST", payload)).status, 403);
+  const created = await Promise.all([
+    guest.call("payments", "POST", payload),
+    guest.call("payments", "POST", payload),
+  ]);
+  assert.deepEqual(created.map(({ status }) => status).sort(), [200, 201]);
+  const payment = created[0].data.payment;
+  assert.equal(payment.payment_id, created[1].data.payment.payment_id);
+  assert.equal(Number(payment.amount), 50000);
+  assert.equal(payment.status, "pending");
+  const retry = await guest.call("payments", "POST", {
+    bookingId,
+    method: "card",
+  });
+  assert.equal(retry.data.payment.payment_id, payment.payment_id);
+  assert.equal(retry.data.payment.method, "kaspi_qr");
+  assert.equal(
+    (await other.call(`payments/${payment.payment_id}`)).status,
+    404,
+  );
+  assert.deepEqual(
+    (await other.call(`payments?bookingId=${bookingId}`)).data.payments,
+    [],
+  );
+  assert.equal(
+    (await guest.call(`payments?bookingId=${bookingId}`)).data.payments.length,
+    1,
+  );
+  assert.equal(
+    (await guest.call("bookings")).data.bookings[0].status,
+    "pending",
   );
 });
 await test("simultaneous bookings cannot occupy the same Suite", async () => {
@@ -255,9 +305,39 @@ await test("maintenance cannot hide an actively booked room", async () => {
   );
 });
 await test("manager can edit, cancel and cancellation frees availability", async () => {
+  const availability = async () =>
+    (
+      await guest.call(
+        `availability?checkIn=${date(10)}&checkOut=${date(12)}&guests=2`,
+      )
+    ).data.types.find((t: { type_code: string }) => t.type_code === "STD")
+      .available;
+  assert.equal(await availability(), 2);
   assert.equal(
     (
       await manager.call(`bookings/${bookingId}`, "PATCH", {
+        status: "confirmed",
+      })
+    ).status,
+    409,
+  );
+  assert.equal(
+    (
+      await manager.call(`bookings/${bookingId}`, "PATCH", {
+        status: "cancelled",
+      })
+    ).status,
+    200,
+  );
+  assert.equal(await availability(), 3);
+  assert.equal(
+    (await guest.call("payments", "POST", { bookingId, method: "card" }))
+      .status,
+    409,
+  );
+  assert.equal(
+    (
+      await manager.call(`bookings/${staffBookingId}`, "PATCH", {
         status: "confirmed",
         checkIn: date(11),
         checkOut: date(13),
@@ -268,7 +348,7 @@ await test("manager can edit, cancel and cancellation frees availability", async
   );
   assert.equal(
     (
-      await manager.call(`bookings/${bookingId}`, "PATCH", {
+      await manager.call(`bookings/${staffBookingId}`, "PATCH", {
         status: "completed",
       })
     ).status,
@@ -276,7 +356,7 @@ await test("manager can edit, cancel and cancellation frees availability", async
   );
   assert.equal(
     (
-      await manager.call(`bookings/${bookingId}`, "PATCH", {
+      await manager.call(`bookings/${staffBookingId}`, "PATCH", {
         status: "cancelled",
       })
     ).status,
@@ -290,7 +370,7 @@ await test("manager can edit, cancel and cancellation frees availability", async
   assert.equal(available.available, 3);
   assert.equal(
     (
-      await manager.call(`bookings/${bookingId}`, "PATCH", {
+      await manager.call(`bookings/${staffBookingId}`, "PATCH", {
         status: "confirmed",
       })
     ).status,
@@ -432,7 +512,7 @@ await test("reception stay lifecycle and housekeeping readiness", async () => {
     await pool.query("SELECT room_id FROM rooms WHERE room_number='OPS'")
   ).rows[0];
   await pool.query(
-    "INSERT INTO bookings(booking_id,guest_id,room_id,check_in,check_out,booked_rate) VALUES('BK-OPS',$1,$2,$3,$4,25000)",
+    "INSERT INTO bookings(booking_id,guest_id,room_id,check_in,check_out,booked_rate,status) VALUES('BK-OPS',$1,$2,$3,$4,25000,'confirmed')",
     [guestId, room.room_id, today, date(1)],
   );
   const endpoint = "bookings/BK-OPS";

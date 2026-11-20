@@ -2,10 +2,11 @@ import { randomBytes } from "node:crypto";
 import type { PoolClient } from "pg";
 import { z } from "zod";
 import { transaction } from "./db";
-import { type Actor, digest } from "./auth";
+import { type Actor, type Role, digest } from "./auth";
 import { bookingFields, checkDates, HttpError } from "./validation";
 export const newId = (prefix: string) =>
   prefix + randomBytes(7).toString("base64url").slice(0, 9);
+export const bookingRoles: Role[] = ["admin", "guest", "reception", "manager"];
 export async function audit(
   db: PoolClient,
   actor: Actor,
@@ -22,6 +23,11 @@ export async function createBooking(
   input: unknown,
   key: unknown,
 ) {
+  if (!bookingRoles.includes(actor.role))
+    throw new HttpError(403, "Permission denied: cannot create bookings");
+  if (actor.role === "guest" && !actor.guest_id)
+    throw new HttpError(403, "Guest profile is required");
+
   const data = bookingFields.parse(input);
   const requestKey = z.uuid().parse(key);
   const payloadHash = digest(JSON.stringify(data));
@@ -87,7 +93,7 @@ export async function createBooking(
     if (guestId) {
       const duplicate = (
         await db.query(
-          `SELECT b.* FROM bookings b JOIN rooms r USING(room_id) WHERE b.guest_id=$1 AND r.type_code=$2 AND b.check_in=$3 AND b.check_out=$4 AND b.status='confirmed' LIMIT 1`,
+          `SELECT b.* FROM bookings b JOIN rooms r USING(room_id) WHERE b.guest_id=$1 AND r.type_code=$2 AND b.check_in=$3 AND b.check_out=$4 AND b.status IN ('pending','confirmed') LIMIT 1`,
           [guestId, data.typeCode, data.checkIn, data.checkOut],
         )
       ).rows[0];
@@ -103,7 +109,7 @@ export async function createBooking(
     }
     const room = (
       await db.query(
-        `SELECT r.* FROM rooms r WHERE type_code=$1 AND operational_status='ready' AND NOT EXISTS(SELECT 1 FROM bookings b WHERE b.room_id=r.room_id AND b.status='confirmed' AND b.check_in<$3 AND b.check_out>$2) ORDER BY room_number FOR UPDATE OF r SKIP LOCKED LIMIT 1`,
+        `SELECT r.* FROM rooms r WHERE type_code=$1 AND operational_status='ready' AND NOT EXISTS(SELECT 1 FROM bookings b WHERE b.room_id=r.room_id AND b.status IN ('pending','confirmed') AND b.check_in<$3 AND b.check_out>$2) ORDER BY room_number FOR UPDATE OF r SKIP LOCKED LIMIT 1`,
         [data.typeCode, data.checkIn, data.checkOut],
       )
     ).rows[0];
@@ -121,7 +127,7 @@ export async function createBooking(
     }
     const booking = (
       await db.query(
-        `INSERT INTO bookings(booking_id,guest_id,room_id,check_in,check_out,booked_rate,special_request) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
+        `INSERT INTO bookings(booking_id,guest_id,room_id,check_in,check_out,booked_rate,special_request,status) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
         [
           newId("BK-"),
           guestId,
@@ -130,6 +136,7 @@ export async function createBooking(
           data.checkOut,
           type.base_rate,
           data.specialRequest || null,
+          actor.role === "guest" ? "pending" : "confirmed",
         ],
       )
     ).rows[0];

@@ -2,7 +2,13 @@ import { staffRequest } from "@/lib/server/staff";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { pool, transaction } from "@/lib/server/db";
-import { audit, createBooking, newId } from "@/lib/server/bookings";
+import {
+  audit,
+  bookingRoles,
+  createBooking,
+  newId,
+} from "@/lib/server/bookings";
+import { createPayment, getPayment, getPayments } from "@/lib/server/payments";
 import {
   checkOrigin,
   currentUser,
@@ -126,7 +132,7 @@ async function handle(
       return json({
         types: (
           await pool.query(
-            `SELECT t.*,count(r.room_id)::int AS available FROM room_types t JOIN rooms r USING(type_code) WHERE t.is_active AND t.capacity >= $3 AND r.operational_status='ready' AND NOT EXISTS(SELECT 1 FROM bookings b WHERE b.room_id=r.room_id AND b.status='confirmed' AND b.check_in<$2 AND b.check_out>$1) GROUP BY t.type_code ORDER BY t.base_rate`,
+            `SELECT t.*,count(r.room_id)::int AS available FROM room_types t JOIN rooms r USING(type_code) WHERE t.is_active AND t.capacity >= $3 AND r.operational_status='ready' AND NOT EXISTS(SELECT 1 FROM bookings b WHERE b.room_id=r.room_id AND b.status IN ('pending','confirmed') AND b.check_in<$2 AND b.check_out>$1) GROUP BY t.type_code ORDER BY t.base_rate`,
             [data.checkIn, data.checkOut, data.guests],
           )
         ).rows,
@@ -158,7 +164,7 @@ async function handle(
       return json({ ok: true });
     }
     if (path === "bookings" && method === "POST") {
-      await requireUser(["admin", "guest", "reception", "manager"]);
+      await requireUser(bookingRoles);
       return json(
         await createBooking(
           actor,
@@ -192,15 +198,15 @@ async function handle(
       return json({
         bookings: (
           await pool.query(
-            `SELECT b.*,b.check_in::text,b.check_out::text,g.full_name,g.email,r.room_number,r.type_code,t.type_name,(b.check_out-b.check_in)*b.booked_rate AS total FROM bookings b JOIN guests g USING(guest_id) JOIN rooms r USING(room_id) JOIN room_types t USING(type_code) WHERE ($1::text IS NULL OR b.guest_id=$1) AND ($2::date IS NULL OR (b.check_in=$2 AND b.status='confirmed')) ORDER BY b.check_in DESC,b.created_at DESC`,
+            `SELECT b.*,b.check_in::text,b.check_out::text,g.full_name,g.email,r.room_number,r.type_code,t.type_name,(b.check_out-b.check_in)*b.booked_rate AS total FROM bookings b JOIN guests g USING(guest_id) JOIN rooms r USING(room_id) JOIN room_types t USING(type_code) WHERE ($1::text IS NULL OR b.guest_id=$1) AND ($2::date IS NULL OR (b.check_in=$2 AND b.status IN ('pending','confirmed'))) ORDER BY b.check_in DESC,b.created_at DESC`,
             [actor.role === "guest" ? actor.guest_id : null, arrival],
           )
         ).rows,
       });
     }
-    if (path.startsWith("bookings/") && method === "PATCH") {
+    if (/^bookings\/[^/]+$/.test(path) && method === "PATCH") {
       await requireUser(["admin", "manager"]);
-      const id = path.split("/")[1];
+      const id = z.string().max(12).parse(path.split("/")[1]);
       const data = z
         .object({
           status: z.enum(["confirmed", "cancelled", "completed"]),
@@ -218,6 +224,19 @@ async function handle(
           )
         ).rows[0];
         if (!old) throw new HttpError(404, "Booking not found");
+        if (old.status === "pending") {
+          if (data.status !== "cancelled")
+            throw new HttpError(
+              409,
+              "Awaiting-payment bookings can only be cancelled",
+            );
+          await db.query(
+            "UPDATE bookings SET status='cancelled' WHERE booking_id=$1",
+            [id],
+          );
+          await audit(db, actor, "booking.update", id);
+          return;
+        }
         if (old.status !== "confirmed")
           throw new HttpError(409, "Only confirmed bookings can be changed");
         if (old.checked_in_at)
@@ -268,6 +287,19 @@ async function handle(
         await audit(db, actor, "booking.update", id);
       });
       return json({ ok: true });
+    }
+    if (path === "payments" && method === "POST") {
+      await requireUser(bookingRoles);
+      const result = await createPayment(actor, await body());
+      return json(result, result.existing ? 200 : 201);
+    }
+    if (path === "payments" && method === "GET") {
+      await requireUser(bookingRoles);
+      return json(await getPayments(actor, url.searchParams.get("bookingId")));
+    }
+    if (/^payments\/[^/]+$/.test(path) && method === "GET") {
+      await requireUser(bookingRoles);
+      return json(await getPayment(actor, path.split("/")[1]));
     }
     if (path === "guests" && method === "GET") {
       await requireUser(["admin", "reception", "manager", "steward"]);
@@ -371,7 +403,7 @@ async function handle(
           data.operationalStatus === "maintenance" &&
           (
             await db.query(
-              "SELECT 1 FROM bookings WHERE room_id=$1 AND status='confirmed' AND (check_out>$2 OR checked_in_at IS NOT NULL)",
+              "SELECT 1 FROM bookings WHERE room_id=$1 AND status IN ('pending','confirmed') AND (check_out>$2 OR checked_in_at IS NOT NULL)",
               [id, hotelToday()],
             )
           ).rowCount

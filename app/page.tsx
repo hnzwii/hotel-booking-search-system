@@ -16,6 +16,7 @@ import {
 import { StaffPanel } from "@/components/hotel/staff-panels";
 import { Dialog } from "@/components/hotel/dialog";
 import { GuestProfile } from "@/components/hotel/guest-profile";
+import { PaymentDialog } from "@/components/hotel/payment-dialog";
 import {
   api,
   dateLabel,
@@ -107,6 +108,10 @@ export default function HotelPage() {
     [guests, setGuests] = useState<Guest[]>([]),
     [quality, setQuality] = useState<Quality | null>(null);
   const [edit, setEdit] = useState<Booking | null>(null),
+    [paymentBooking, setPaymentBooking] = useState<Booking | null>(null),
+    [pendingCancellation, setPendingCancellation] = useState<Booking | null>(
+      null,
+    ),
     [editGuest, setEditGuest] = useState<Guest | null>(null),
     [newRoom, setNewRoom] = useState(""),
     [newType, setNewType] = useState("STD");
@@ -308,7 +313,7 @@ export default function HotelPage() {
       setSearchResult({ status: "idle" });
       refresh();
       setMessage(
-        `${result.existing ? "Existing booking found" : "Booking confirmed"}: ${result.booking.booking_id}`,
+        `${result.booking.status === "pending" ? "Awaiting payment" : result.existing ? "Existing booking found" : "Booking confirmed"}: ${result.booking.booking_id}`,
       );
       requestRef.current = null;
     });
@@ -696,7 +701,9 @@ export default function HotelPage() {
                         {user?.role !== "housekeeping" && <th>Price</th>}
                         <th>Status</th>
                         <th>Special request</th>
-                        {canManage && <th>Actions</th>}
+                        {(canManage || user?.role === "guest") && (
+                          <th>Actions</th>
+                        )}
                         {canReceive && <th>Reception</th>}
                       </tr>
                     </thead>
@@ -735,28 +742,49 @@ export default function HotelPage() {
                           <td className="request-cell">
                             {b.special_request || "—"}
                           </td>
-                          {canManage && (
+                          {(canManage || user?.role === "guest") && (
                             <td>
-                              <button
-                                className="text-button"
-                                disabled={
-                                  busy ||
-                                  b.status !== "confirmed" ||
-                                  !!b.checked_in_at
-                                }
-                                onClick={() =>
-                                  action(async () => {
-                                    const d = await api<{
-                                      rooms: Room[];
-                                      types: RoomType[];
-                                    }>("inventory");
-                                    setRooms(d.rooms);
-                                    setEdit(b);
-                                  })
-                                }
-                              >
-                                Edit
-                              </button>
+                              {user?.role === "guest" &&
+                                b.status === "pending" && (
+                                  <button
+                                    className="button small"
+                                    disabled={busy}
+                                    onClick={() => setPaymentBooking(b)}
+                                  >
+                                    Pay
+                                  </button>
+                                )}
+                              {canManage && b.status === "pending" && (
+                                <button
+                                  className="text-button"
+                                  disabled={busy}
+                                  onClick={() => setPendingCancellation(b)}
+                                >
+                                  Cancel booking
+                                </button>
+                              )}
+                              {canManage && b.status !== "pending" && (
+                                <button
+                                  className="text-button"
+                                  disabled={
+                                    busy ||
+                                    b.status !== "confirmed" ||
+                                    !!b.checked_in_at
+                                  }
+                                  onClick={() =>
+                                    action(async () => {
+                                      const d = await api<{
+                                        rooms: Room[];
+                                        types: RoomType[];
+                                      }>("inventory");
+                                      setRooms(d.rooms);
+                                      setEdit(b);
+                                    })
+                                  }
+                                >
+                                  Edit
+                                </button>
+                              )}
                             </td>
                           )}
                           {canReceive && (
@@ -1271,12 +1299,60 @@ export default function HotelPage() {
               </strong>
             </div>
             <p className="muted">
-              A physical room is assigned when you confirm. No payment is
-              collected here.
+              {user?.role === "guest"
+                ? "The room is reserved when you book. Continue to demo payment from My bookings."
+                : "A physical room is assigned when you confirm."}
             </p>
             <button disabled={busy} className="button">
-              {busy ? "Confirming…" : "Confirm booking"}
+              {busy
+                ? "Booking…"
+                : user?.role === "guest"
+                  ? "Book room"
+                  : "Confirm booking"}
               <Check size={17} />
+            </button>
+          </form>
+        </Dialog>
+      )}
+      {paymentBooking && (
+        <PaymentDialog
+          booking={paymentBooking}
+          onClose={() => setPaymentBooking(null)}
+        />
+      )}
+      {pendingCancellation && (
+        <Dialog
+          title="Cancel booking"
+          onClose={() => setPendingCancellation(null)}
+        >
+          <form
+            className="stack"
+            onSubmit={(e) => {
+              e.preventDefault();
+              action(async () => {
+                await api(
+                  `bookings/${pendingCancellation.booking_id}`,
+                  "PATCH",
+                  { status: "cancelled" },
+                );
+                setPendingCancellation(null);
+                setSearchResult({ status: "idle" });
+                refresh();
+                setMessage("Booking cancelled");
+              });
+            }}
+          >
+            {error && (
+              <div className="notice error" role="alert">
+                {error}
+              </div>
+            )}
+            <p>
+              Cancel booking {pendingCancellation.booking_id} and release the
+              room?
+            </p>
+            <button className="button" disabled={busy}>
+              Cancel booking
             </button>
           </form>
         </Dialog>
@@ -1361,11 +1437,13 @@ export default function HotelPage() {
                 value={edit.status}
                 onChange={(e) => setEdit({ ...edit, status: e.target.value })}
               >
-                {Object.entries(statuses).map(([id, label]) => (
-                  <option key={id} value={id}>
-                    {label}
-                  </option>
-                ))}
+                {(["confirmed", "cancelled", "completed"] as const).map(
+                  (id) => (
+                    <option key={id} value={id}>
+                      {statuses[id]}
+                    </option>
+                  ),
+                )}
               </select>
             </label>
             <label>

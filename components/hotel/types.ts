@@ -74,6 +74,7 @@ export const roles = {
   steward: "Data quality",
 };
 export const statuses: Record<string, string> = {
+  pending: "Awaiting payment",
   confirmed: "Confirmed",
   cancelled: "Cancelled",
   completed: "Completed",

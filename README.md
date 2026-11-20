@@ -82,16 +82,16 @@ Guest contact email and account sign-in email are separate. Editing a contact do
 - Room types: `STD`, `DLX`, `STE`. `booked_rate` preserves the nightly price agreed at creation.
 - Check-in cannot be before the hotel-local date. Check-out must be after check-in.
 - Availability uses half-open date ranges: `[check-in, check-out)`. A new guest can arrive on the previous guest's checkout date.
-- `confirmed` bookings block a room. `cancelled` and `completed` bookings do not. Completion is allowed on or after checkout. Final statuses cannot be reactivated.
+- New self-service guest bookings start as `pending` (Awaiting payment). Staff-created bookings start as `confirmed`. Both statuses block the room. Cancelling a booking releases the room. Completion is allowed on or after checkout. Final statuses cannot be reactivated.
 - The room must be `ready`, and its type must be active with sufficient capacity.
-- PostgreSQL prevents overlapping confirmed bookings with an exclusion constraint. The transaction also locks the selected room.
+- PostgreSQL prevents overlapping pending and confirmed bookings with an exclusion constraint. The transaction also locks the selected room.
 - Reusing an `Idempotency-Key` returns the original booking. Reusing it with different data returns a conflict. Keys are stored durably in the database.
-- A matching guest, type and exact dates returns the existing confirmed booking. Reception should select the specific `Guest_ID` when separate guests share the same name and email.
+- A matching guest, type and exact dates returns the existing pending or confirmed booking. Reception should select the specific `Guest_ID` when separate guests share the same name and email.
 - New guest creation and booking creation use one transaction. Booking failure rolls back the new guest.
-- A room with confirmed bookings ending after today cannot be put under maintenance until those bookings are moved or cancelled.
+- A room with pending or confirmed bookings ending after today cannot be put under maintenance until those bookings are moved or cancelled.
 - Booking history is preserved. Foreign keys restrict deletion of referenced parent records.
 
-Payment and card data are outside the project scope. Confirmation is shown in the UI. Email/SMS delivery, password recovery and public staff registration are not implemented.
+Guests can open **Pay** from **My bookings** to create or resume a demo payment. Kaspi QR encodes the demo payment ID. The Card form validates sample entries in the browser and accepts only the demo card number shown in the form. The booking and payment stay pending. A manager or administrator can cancel a pending booking from **Bookings**. Email/SMS delivery, password recovery and public staff registration are not implemented.
 
 ## Project structure
 
