@@ -16,9 +16,9 @@ CREATE TABLE IF NOT EXISTS bookings (
  booking_id varchar(12) PRIMARY KEY, guest_id varchar(12) NOT NULL REFERENCES guests ON DELETE RESTRICT,
  room_id integer NOT NULL REFERENCES rooms ON DELETE RESTRICT,
  check_in date NOT NULL, check_out date NOT NULL CHECK(check_out > check_in),
- status varchar(16) NOT NULL DEFAULT 'confirmed' CHECK(status IN ('confirmed','cancelled','completed')),
+ status varchar(16) NOT NULL DEFAULT 'pending' CHECK(status IN ('confirmed','cancelled','completed','pending')),
  booked_rate numeric(10,2) NOT NULL CHECK(booked_rate >= 0), created_at timestamptz NOT NULL DEFAULT now(), special_request varchar(500),
- CONSTRAINT no_overlapping_bookings EXCLUDE USING gist (room_id WITH =, daterange(check_in,check_out,'[)') WITH &&) WHERE (status = 'confirmed')
+ CONSTRAINT no_overlapping_bookings EXCLUDE USING gist (room_id WITH =, daterange(check_in,check_out,'[)') WITH &&) WHERE (status IN ('pending','confirmed'))
 );
 CREATE TABLE IF NOT EXISTS accounts (
  account_id uuid PRIMARY KEY, email varchar(254) NOT NULL UNIQUE, password_hash text NOT NULL,

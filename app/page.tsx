@@ -67,6 +67,42 @@ function plusDay(date: string, days: number) {
   d.setUTCDate(d.getUTCDate() + days);
   return Number.isNaN(d.valueOf()) ? "" : d.toISOString().slice(0, 10);
 }
+function validCardNumber(value: string) {
+  const digits = value.replace(/\D/g, "");
+
+  if (digits.length < 13 || digits.length > 19) return false;
+
+  let sum = 0;
+  let doubleDigit = false;
+
+  for (let i = digits.length - 1; i >= 0; i--) {
+    let digit = Number(digits[i]);
+
+    if (doubleDigit) {
+      digit *= 2;
+      if (digit > 9) digit -= 9;
+    }
+
+    sum += digit;
+    doubleDigit = !doubleDigit;
+  }
+
+  return sum % 10 === 0;
+}
+
+function validExpiry(value: string) {
+  if (!/^(0[1-9]|1[0-2])\/\d{2}$/.test(value)) return false;
+
+  const [month, year] = value.split("/").map(Number);
+  const now = new Date();
+
+  const expiryYear = 2000 + year;
+
+  return (
+      expiryYear > now.getFullYear() ||
+      (expiryYear === now.getFullYear() && month >= now.getMonth() + 1)
+  );
+}
 export default function HotelPage() {
   const [user, setUser] = useState<User | null>(null),
     [ready, setReady] = useState(false),
@@ -102,6 +138,18 @@ export default function HotelPage() {
     [profileName, setProfileName] = useState("");
   const [dataLoading, setDataLoading] = useState(false),
     [revision, setRevision] = useState(0);
+  const [paymentBooking, setPaymentBooking] = useState<Booking | null>(null);
+
+  const [cardName, setCardName] = useState("");
+  const [cardNumber, setCardNumber] = useState("");
+  const [cardExpiry, setCardExpiry] = useState("");
+  const [cardCvv, setCardCvv] = useState("");
+
+  const cardValid =
+      cardName.trim().length >= 2 &&
+      validCardNumber(cardNumber) &&
+      validExpiry(cardExpiry) &&
+      /^\d{3,4}$/.test(cardCvv);
   const requestRef = useRef<{ payload: string; key: string } | null>(null);
   const staff = user && user.role !== "guest";
   const canManage = !!user && ["admin", "manager"].includes(user.role);
@@ -259,6 +307,39 @@ export default function HotelPage() {
         `${result.existing ? "Existing booking found" : "Booking confirmed"}: ${result.booking.booking_id}`,
       );
       requestRef.current = null;
+    });
+  }
+  async function pay(e: FormEvent) {
+    e.preventDefault();
+
+    if (!paymentBooking || !cardValid) return;
+
+    await action(async () => {
+      const result = await api<{
+        status?: string;
+        payment?: { status?: string };
+      }>(
+          "payments",
+          "POST",
+          {
+            bookingId: paymentBooking.booking_id,
+            method: "card",
+          },
+      );
+
+      const status = result.payment?.status || result.status;
+
+      setPaymentBooking(null);
+      setCardName("");
+      setCardNumber("");
+      setCardExpiry("");
+      setCardCvv("");
+
+      setMessage(
+          status === "paid"
+              ? "This booking is already paid."
+              : "Payment record created successfully. Status: pending.",
+      );
     });
   }
   const nav: { id: Tab; label: string; icon: typeof Search; show: boolean }[] =
@@ -592,7 +673,7 @@ export default function HotelPage() {
                         {user?.role !== "housekeeping" && <th>Price</th>}
                         <th>Status</th>
                         <th>Special request</th>
-                        {canManage && <th>Actions</th>}
+                        {(canManage || user?.role === "guest") && <th>Actions</th>}
                         {canReceive && <th>Reception</th>}
                       </tr>
                     </thead>
@@ -631,29 +712,49 @@ export default function HotelPage() {
                           <td className="request-cell">
                             {b.special_request || "—"}
                           </td>
-                          {canManage && (
-                            <td>
-                              <button
-                                className="text-button"
-                                disabled={
-                                  busy ||
-                                  b.status !== "confirmed" ||
-                                  !!b.checked_in_at
-                                }
-                                onClick={() =>
-                                  action(async () => {
-                                    const d = await api<{
-                                      rooms: Room[];
-                                      types: RoomType[];
-                                    }>("inventory");
-                                    setRooms(d.rooms);
-                                    setEdit(b);
-                                  })
-                                }
-                              >
-                                Edit
-                              </button>
-                            </td>
+                          {(canManage || user?.role === "guest") && (
+                              <td>
+                                {canManage && (
+                                    <button
+                                        className="text-button"
+                                        disabled={
+                                            busy ||
+                                            b.status !== "confirmed" ||
+                                            !!b.checked_in_at
+                                        }
+                                        onClick={() =>
+                                            action(async () => {
+                                              const d = await api<{
+                                                rooms: Room[];
+                                                types: RoomType[];
+                                              }>("inventory");
+
+                                              setRooms(d.rooms);
+                                              setEdit(b);
+                                            })
+                                        }
+                                    >
+                                      Edit
+                                    </button>
+                                )}
+
+                                {user?.role === "guest" && b.status === "confirmed" && (
+                                    <button
+                                        className="button small"
+                                        disabled={busy || !!b.checked_in_at}
+                                        onClick={() => {
+                                          setPaymentBooking(b);
+                                          setError("");
+                                          setCardName("");
+                                          setCardNumber("");
+                                          setCardExpiry("");
+                                          setCardCvv("");
+                                        }}
+                                    >
+                                      Pay
+                                    </button>
+                                )}
+                              </td>
                           )}
                           {canReceive && (
                             <td>
@@ -1197,6 +1298,137 @@ export default function HotelPage() {
             </button>
           </form>
         </Dialog>
+      )}
+      {paymentBooking && (
+          <Dialog
+              title="Complete payment"
+              onClose={() => {
+                if (!busy) {
+                  setPaymentBooking(null);
+                  setError("");
+                }
+              }}
+          >
+            <form className="stack" onSubmit={pay}>
+              {error && (
+                  <div className="notice error" role="alert">
+                    {error}
+                  </div>
+              )}
+
+              <div className="booking-summary">
+                <ShieldCheck size={28} />
+                <div>
+                  <h3>Booking #{paymentBooking.booking_id}</h3>
+                  <p>
+                    {dateLabel(paymentBooking.check_in)} —{" "}
+                    {dateLabel(paymentBooking.check_out)}
+                  </p>
+                  <strong>
+                    {money(paymentBooking.total || 0)}
+                  </strong>
+                </div>
+              </div>
+
+              <div className="section-title">
+                <h3>Card information</h3>
+              </div>
+
+              <label>
+                Cardholder name
+                <input
+                    type="text"
+                    autoComplete="cc-name"
+                    required
+                    minLength={2}
+                    maxLength={100}
+                    placeholder="John Smith"
+                    value={cardName}
+                    onChange={(e) => setCardName(e.target.value)}
+                />
+              </label>
+
+              <label>
+                Card number
+                <input
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="cc-number"
+                    required
+                    placeholder="1234 5678 9012 3456"
+                    value={cardNumber}
+                    onChange={(e) => {
+                      const digits = e.target.value
+                          .replace(/\D/g, "")
+                          .slice(0, 19);
+
+                      setCardNumber(digits);
+                    }}
+                />
+                <small>
+                  Enter a valid 13–19 digit card number.
+                </small>
+              </label>
+
+              <div className="inline-form">
+                <label>
+                  Expiry date
+                  <input
+                      type="text"
+                      inputMode="numeric"
+                      autoComplete="cc-exp"
+                      required
+                      placeholder="MM/YY"
+                      maxLength={5}
+                      value={cardExpiry}
+                      onChange={(e) => {
+                        const digits = e.target.value
+                            .replace(/\D/g, "")
+                            .slice(0, 4);
+
+                        setCardExpiry(
+                            digits.length > 2
+                                ? `${digits.slice(0, 2)}/${digits.slice(2)}`
+                                : digits,
+                        );
+                      }}
+                  />
+                </label>
+
+                <label>
+                  CVV
+                  <input
+                      type="password"
+                      inputMode="numeric"
+                      autoComplete="cc-csc"
+                      required
+                      maxLength={4}
+                      placeholder="123"
+                      value={cardCvv}
+                      onChange={(e) =>
+                          setCardCvv(
+                              e.target.value.replace(/\D/g, "").slice(0, 4),
+                          )
+                      }
+                  />
+                </label>
+              </div>
+
+              <p className="muted">
+                Demonstration payment only. No real card details are
+                transmitted or stored.
+              </p>
+
+              <button
+                  type="submit"
+                  className="button"
+                  disabled={busy || !cardValid}
+              >
+                {busy ? "Processing…" : "Confirm payment"}
+                <ShieldCheck size={17} />
+              </button>
+            </form>
+          </Dialog>
       )}
       {edit && (
         <Dialog
