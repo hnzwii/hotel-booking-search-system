@@ -1,0 +1,177 @@
+import { randomUUID } from "node:crypto";
+import { z } from "zod";
+import { pool, transaction } from "./db";
+import { type Actor, requireUser } from "./auth";
+import { audit } from "./bookings";
+import { hashPassword } from "./password";
+import { hotelToday, HttpError } from "./validation";
+
+const staffRole = z.enum(["manager", "reception", "housekeeping", "steward"]);
+export async function staffRequest(
+  actor: Actor,
+  path: string,
+  method: string,
+  body: () => Promise<unknown>,
+): Promise<unknown | undefined> {
+  if (path === "staff" && method === "GET") {
+    await requireUser(["admin"]);
+    return {
+      accounts: (
+        await pool.query(
+          "SELECT account_id,email,role,is_active FROM accounts WHERE role<>'guest' ORDER BY email",
+        )
+      ).rows,
+    };
+  }
+  if (path === "staff" && method === "POST") {
+    await requireUser(["admin"]);
+    const data = z
+      .object({
+        email: z
+          .email()
+          .max(254)
+          .transform((v) => v.toLowerCase()),
+        password: z.string().min(12).max(128),
+        role: staffRole,
+      })
+      .parse(await body());
+    await transaction(async (db) => {
+      const id = randomUUID();
+      await db.query(
+        "INSERT INTO accounts(account_id,email,password_hash,role) VALUES($1,$2,$3,$4)",
+        [id, data.email, hashPassword(data.password), data.role],
+      );
+      await audit(db, actor, "staff.create", id);
+    });
+    return { ok: true };
+  }
+  if (/^staff\/[^/]+$/.test(path) && method === "PATCH") {
+    await requireUser(["admin"]);
+    const id = z.uuid().parse(path.split("/")[1]);
+    const data = z
+      .object({ role: staffRole, isActive: z.boolean() })
+      .parse(await body());
+    await transaction(async (db) => {
+      const account = (
+        await db.query(
+          "SELECT role FROM accounts WHERE account_id=$1 FOR UPDATE",
+          [id],
+        )
+      ).rows[0];
+      if (!account) throw new HttpError(404, "Account not found");
+      if (["admin", "guest"].includes(account.role))
+        throw new HttpError(403, "Only staff accounts can be changed here");
+      await db.query(
+        "UPDATE accounts SET role=$1,is_active=$2 WHERE account_id=$3",
+        [data.role, data.isActive, id],
+      );
+      await db.query("DELETE FROM sessions WHERE account_id=$1", [id]);
+      await audit(db, actor, "staff.update", id);
+    });
+    return { ok: true };
+  }
+  if (path === "housekeeping" && method === "GET") {
+    await requireUser(["admin", "manager", "reception", "housekeeping"]);
+    return {
+      rooms: (
+        await pool.query(`SELECT r.room_id,r.room_number,r.operational_status,r.cleaning_status,
+      EXISTS(SELECT 1 FROM bookings b WHERE b.room_id=r.room_id AND b.status='confirmed' AND b.checked_in_at IS NOT NULL) AS occupied
+      FROM rooms r ORDER BY r.room_number`)
+      ).rows,
+    };
+  }
+  if (/^housekeeping\/\d+$/.test(path) && method === "PATCH") {
+    await requireUser(["admin", "manager", "housekeeping"]);
+    const id = Number(path.split("/")[1]);
+    const data = z
+      .object({ status: z.enum(["dirty", "cleaning", "clean"]) })
+      .parse(await body());
+    await transaction(async (db) => {
+      const room = (
+        await db.query("SELECT * FROM rooms WHERE room_id=$1 FOR UPDATE", [id])
+      ).rows[0];
+      if (!room) throw new HttpError(404, "Room not found");
+      if (room.operational_status === "maintenance")
+        throw new HttpError(409, "Room is under maintenance");
+      const next: Record<string, string> = {
+        dirty: "cleaning",
+        cleaning: "clean",
+        clean: "dirty",
+      };
+      if (next[room.cleaning_status] !== data.status)
+        throw new HttpError(409, "Room status changed. Refresh and try again");
+      await db.query("UPDATE rooms SET cleaning_status=$1 WHERE room_id=$2", [
+        data.status,
+        id,
+      ]);
+      await audit(db, actor, `room.cleaning.${data.status}`, String(id));
+    });
+    return { ok: true };
+  }
+  if (
+    /^bookings\/[^/]+\/(check-in|check-out)$/.test(path) &&
+    method === "POST"
+  ) {
+    await requireUser(["admin", "manager", "reception"]);
+    const [, id, operation] = path.split("/");
+    await transaction(async (db) => {
+      const booking = (
+        await db.query(
+          "SELECT *,check_in::text,check_out::text FROM bookings WHERE booking_id=$1 FOR UPDATE",
+          [id],
+        )
+      ).rows[0];
+      if (!booking) throw new HttpError(404, "Booking not found");
+      if (booking.status !== "confirmed")
+        throw new HttpError(409, "Booking is no longer active");
+      const room = (
+        await db.query("SELECT * FROM rooms WHERE room_id=$1 FOR UPDATE", [
+          booking.room_id,
+        ])
+      ).rows[0];
+      if (operation === "check-in") {
+        if (booking.checked_in_at)
+          throw new HttpError(409, "Guest is already checked in");
+        if (
+          hotelToday() < booking.check_in ||
+          hotelToday() >= booking.check_out
+        )
+          throw new HttpError(
+            400,
+            "Check-in is only available during the booked stay",
+          );
+        if (
+          room.operational_status !== "ready" ||
+          room.cleaning_status !== "clean"
+        )
+          throw new HttpError(409, "Room must be ready and clean");
+        if (
+          (
+            await db.query(
+              "SELECT 1 FROM bookings WHERE room_id=$1 AND status='confirmed' AND checked_in_at IS NOT NULL",
+              [room.room_id],
+            )
+          ).rowCount
+        )
+          throw new HttpError(409, "Room is still occupied");
+        await db.query(
+          "UPDATE bookings SET checked_in_at=now() WHERE booking_id=$1",
+          [id],
+        );
+      } else {
+        if (!booking.checked_in_at)
+          throw new HttpError(409, "Guest has not checked in");
+        await db.query(
+          "UPDATE bookings SET status='completed',checked_out_at=now() WHERE booking_id=$1",
+          [id],
+        );
+        await db.query(
+          "UPDATE rooms SET cleaning_status='dirty' WHERE room_id=$1",
+          [room.room_id],
+        );
+      }
+      await audit(db, actor, `booking.${operation}`, id);
+    });
+    return { ok: true };
+  }
+}
