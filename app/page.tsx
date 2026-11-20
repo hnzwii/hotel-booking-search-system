@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { StaffPanel } from "@/components/hotel/staff-panels";
 import { Dialog } from "@/components/hotel/dialog";
+import { GuestProfile } from "@/components/hotel/guest-profile";
 import {
   api,
   dateLabel,
@@ -47,7 +48,7 @@ const titles: Record<Tab, string> = {
   quality: "Data quality",
   profile: "My profile",
 };
-const subtitles: Record<Tab, string> = {
+const subtitles: Record<Exclude<Tab, "profile">, string> = {
   staff: "Create staff accounts, assign roles and manage access.",
   housekeeping: "Track room cleaning and readiness for arrival.",
   search: "Select dates and the number of guests.",
@@ -55,13 +56,17 @@ const subtitles: Record<Tab, string> = {
   guests: "View and update guest contact details.",
   inventory: "Manage physical rooms and room type rates.",
   quality: "Check duplicate contacts and review changes.",
-  profile: "Your guest profile.",
 };
 const descriptions: Record<string, string> = {
   STD: "A standard room for up to 2 guests.",
   DLX: "A larger room for up to 3 guests.",
   STE: "A suite for up to 4 guests.",
 };
+type Category = Pick<RoomType, "type_code" | "type_name">;
+type SearchResult =
+  | { status: "idle" | "loading" }
+  | { status: "error"; message: string }
+  | { status: "success"; types: RoomType[] };
 function plusDay(date: string, days: number) {
   const d = new Date(date + "T00:00:00Z");
   d.setUTCDate(d.getUTCDate() + days);
@@ -81,9 +86,15 @@ export default function HotelPage() {
     [authName, setAuthName] = useState("");
   const [checkIn, setCheckIn] = useState(""),
     [checkOut, setCheckOut] = useState(""),
-    [count, setCount] = useState("2"),
-    [types, setTypes] = useState<RoomType[]>([]),
-    [searched, setSearched] = useState(false);
+    [count, setCount] = useState("2");
+  const [searchResult, setSearchResult] = useState<SearchResult>({
+    status: "idle",
+  });
+  const searchRequest = useRef(0);
+  const [categories, setCategories] = useState<Category[]>([]),
+    [category, setCategory] = useState(""),
+    [maxPrice, setMaxPrice] = useState(""),
+    [priceOrder, setPriceOrder] = useState("default");
   const [selection, setSelection] = useState<RoomType | null>(null),
     [special, setSpecial] = useState(""),
     [guestId, setGuestId] = useState(""),
@@ -98,8 +109,7 @@ export default function HotelPage() {
   const [edit, setEdit] = useState<Booking | null>(null),
     [editGuest, setEditGuest] = useState<Guest | null>(null),
     [newRoom, setNewRoom] = useState(""),
-    [newType, setNewType] = useState("STD"),
-    [profileName, setProfileName] = useState("");
+    [newType, setNewType] = useState("STD");
   const [dataLoading, setDataLoading] = useState(false),
     [revision, setRevision] = useState(0);
   const requestRef = useRef<{ payload: string; key: string } | null>(null);
@@ -109,7 +119,34 @@ export default function HotelPage() {
     !!user && ["admin", "manager", "reception"].includes(user.role);
   const canBook =
     !user || ["admin", "guest", "reception", "manager"].includes(user.role);
+  const searched = searchResult.status === "success";
+  const searching = searchResult.status === "loading";
+  const types = searchResult.status === "success" ? searchResult.types : [];
+  const priceLimit = maxPrice === "" ? Infinity : Number(maxPrice);
+  const invalidPrice =
+    maxPrice !== "" && (!Number.isFinite(priceLimit) || priceLimit < 0);
+  const visibleTypes = types.filter(
+    (type) =>
+      (!category || type.type_code === category) &&
+      (invalidPrice || Number(type.base_rate) <= priceLimit),
+  );
+  if (priceOrder !== "default") {
+    const direction = priceOrder === "asc" ? 1 : -1;
+    visibleTypes.sort(
+      (a, b) => direction * (Number(a.base_rate) - Number(b.base_rate)),
+    );
+  }
+  function resetFilters() {
+    setCategory("");
+    setMaxPrice("");
+    setPriceOrder("default");
+  }
   const refresh = () => setRevision((n) => n + 1);
+  function navigate(nextTab: Tab) {
+    setTab(nextTab);
+    setError("");
+    setMessage("");
+  }
   async function action(fn: () => Promise<void>) {
     setBusy(true);
     setError("");
@@ -149,7 +186,7 @@ export default function HotelPage() {
     });
   }, []);
   useEffect(() => {
-    if (!user) return;
+    if (!user || tab === "profile") return;
     let active = true;
     setDataLoading(true);
     setError("");
@@ -175,10 +212,6 @@ export default function HotelPage() {
         const d = await api<Quality>("quality");
         if (active) setQuality(d);
       }
-      if (tab === "profile") {
-        const d = await api<{ profile: Guest }>("profile");
-        if (active) setProfileName(d.profile.full_name);
-      }
     }
     load()
       .catch((e) => {
@@ -193,17 +226,36 @@ export default function HotelPage() {
   }, [tab, user, arrival, revision]);
   async function search(e: FormEvent) {
     e.preventDefault();
-    await action(async () => {
+    const request = ++searchRequest.current;
+    setSearchResult({ status: "loading" });
+    setError("");
+    setMessage("");
+    try {
       const d = await api<{ types: RoomType[] }>(
         `availability?checkIn=${checkIn}&checkOut=${checkOut}&guests=${count}`,
       );
-      setTypes(d.types);
-      setSearched(true);
-    });
+      if (request !== searchRequest.current) return;
+      setSearchResult({ status: "success", types: d.types });
+      setCategories((known) => {
+        const categoriesByCode = new Map(
+          known.map((type) => [type.type_code, type]),
+        );
+        for (const { type_code, type_name } of d.types)
+          categoriesByCode.set(type_code, { type_code, type_name });
+        return [...categoriesByCode.values()];
+      });
+    } catch (e) {
+      if (request === searchRequest.current)
+        setSearchResult({
+          status: "error",
+          message: e instanceof Error ? e.message : "Connection error",
+        });
+    }
   }
-  function changeDates(update: () => void) {
+  function changeStay(update: () => void) {
+    searchRequest.current++;
     update();
-    setSearched(false);
+    setSearchResult({ status: "idle" });
     setSelection(null);
   }
   async function authenticate(e: FormEvent) {
@@ -253,7 +305,7 @@ export default function HotelPage() {
       );
       setSelection(null);
       setTab("bookings");
-      setSearched(false);
+      setSearchResult({ status: "idle" });
       refresh();
       setMessage(
         `${result.existing ? "Existing booking found" : "Booking confirmed"}: ${result.booking.booking_id}`,
@@ -324,11 +376,7 @@ export default function HotelPage() {
               <button
                 key={n.id}
                 className={tab === n.id ? "nav-item active" : "nav-item"}
-                onClick={() => {
-                  setTab(n.id);
-                  setError("");
-                  setMessage("");
-                }}
+                onClick={() => navigate(n.id)}
               >
                 <n.icon size={19} />
                 {n.label}
@@ -381,12 +429,14 @@ export default function HotelPage() {
           <div className="page-heading">
             <div>
               <h1>{titles[tab]}</h1>
-              <p className="muted">{subtitles[tab]}</p>
+              {tab !== "profile" && <p className="muted">{subtitles[tab]}</p>}
             </div>
-            <span className="date-chip">
-              <CalendarDays size={16} />
-              {today ? dateLabel(today) : "Connecting…"}
-            </span>
+            {tab !== "profile" && (
+              <span className="date-chip">
+                <CalendarDays size={16} />
+                {today ? dateLabel(today) : "Connecting…"}
+              </span>
+            )}
           </div>
           {error && (
             <div role="alert" className="notice error">
@@ -408,7 +458,11 @@ export default function HotelPage() {
           )}
           {tab === "search" && (
             <>
-              <form className="search-bar" onSubmit={search}>
+              <form
+                className="search-bar"
+                aria-label="Room search"
+                onSubmit={search}
+              >
                 <label>
                   Check-in
                   <input
@@ -417,7 +471,7 @@ export default function HotelPage() {
                     min={today}
                     value={checkIn}
                     onChange={(e) =>
-                      changeDates(() => {
+                      changeStay(() => {
                         setCheckIn(e.target.value);
                         if (e.target.value >= checkOut)
                           setCheckOut(plusDay(e.target.value, 1));
@@ -433,7 +487,7 @@ export default function HotelPage() {
                     min={checkIn ? plusDay(checkIn, 1) : today}
                     value={checkOut}
                     onChange={(e) =>
-                      changeDates(() => setCheckOut(e.target.value))
+                      changeStay(() => setCheckOut(e.target.value))
                     }
                   />
                 </label>
@@ -441,9 +495,7 @@ export default function HotelPage() {
                   Guests
                   <select
                     value={count}
-                    onChange={(e) =>
-                      changeDates(() => setCount(e.target.value))
-                    }
+                    onChange={(e) => changeStay(() => setCount(e.target.value))}
                   >
                     {[1, 2, 3, 4].map((n) => (
                       <option key={n} value={n}>
@@ -452,39 +504,103 @@ export default function HotelPage() {
                     ))}
                   </select>
                 </label>
-                <button className="button" disabled={busy || !today}>
+                <label>
+                  Room type
+                  <select
+                    value={category}
+                    onChange={(e) => setCategory(e.target.value)}
+                  >
+                    <option value="">All room types</option>
+                    {categories.map((type) => (
+                      <option key={type.type_code} value={type.type_code}>
+                        {type.type_name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Max price (₸/night)
+                  <input
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    value={maxPrice}
+                    onChange={(e) => setMaxPrice(e.target.value)}
+                    aria-invalid={invalidPrice}
+                    aria-describedby={
+                      invalidPrice ? "price-limit-error" : undefined
+                    }
+                  />
+                </label>
+                <label>
+                  Sort by
+                  <select
+                    value={priceOrder}
+                    onChange={(e) => setPriceOrder(e.target.value)}
+                  >
+                    <option value="default">Default order</option>
+                    <option value="asc">Price: low to high</option>
+                    <option value="desc">Price: high to low</option>
+                  </select>
+                </label>
+                <button
+                  className="button search-submit"
+                  disabled={busy || searching || !today}
+                >
                   <Search size={18} />
-                  {busy ? "Searching…" : "Search rooms"}
+                  {searching ? "Searching…" : "Search rooms"}
                 </button>
+                <div className="search-filter-actions">
+                  {invalidPrice && (
+                    <p id="price-limit-error" role="alert">
+                      Enter a price of 0 KZT or more.
+                    </p>
+                  )}
+                  <button
+                    className="text-button"
+                    type="button"
+                    onClick={resetFilters}
+                  >
+                    Reset filters
+                  </button>
+                </div>
               </form>
-              <div className="section-title">
-                <h2>{searched ? "Available rooms" : "Room types"}</h2>
-                <span className="muted">
-                  {searched
-                    ? `${dateLabel(checkIn)} — ${dateLabel(checkOut)}`
-                    : "Choose dates to see availability"}
-                </span>
-              </div>
-              {searched && types.length === 0 ? (
+              {searched && (
+                <div className="section-title">
+                  <h2>Available rooms</h2>
+                  <span className="muted">
+                    {dateLabel(checkIn)} — {dateLabel(checkOut)}
+                  </span>
+                </div>
+              )}
+              {searchResult.status === "loading" ? (
+                <p role="status" className="muted">
+                  Checking availability…
+                </p>
+              ) : searchResult.status === "error" ? (
+                <div role="alert" className="notice error">
+                  {searchResult.message}
+                </div>
+              ) : searched && types.length === 0 ? (
                 <div className="empty">
                   <BedDouble />
                   <h3>No rooms available for these dates</h3>
                   <p>Try different dates or fewer guests.</p>
                 </div>
-              ) : (
+              ) : searched && visibleTypes.length === 0 ? (
+                <div className="empty">
+                  <h3>No available rooms match your filters</h3>
+                  <button
+                    className="button secondary"
+                    type="button"
+                    onClick={resetFilters}
+                  >
+                    Reset filters
+                  </button>
+                </div>
+              ) : searched ? (
                 <div className="room-grid">
-                  {(searched
-                    ? types
-                    : [
-                        {
-                          type_code: "STD",
-                          type_name: "Standard",
-                          capacity: 2,
-                        },
-                        { type_code: "DLX", type_name: "Deluxe", capacity: 3 },
-                        { type_code: "STE", type_name: "Suite", capacity: 4 },
-                      ]
-                  ).map((type) => (
+                  {visibleTypes.map((type) => (
                     <article className="room-card" key={type.type_code}>
                       <div className="room-body">
                         <div className="room-title">
@@ -494,48 +610,36 @@ export default function HotelPage() {
                           </span>
                         </div>
                         <p>{descriptions[type.type_code]}</p>
-                        {"base_rate" in type ? (
-                          <>
-                            <div className="price">
-                              {money(type.base_rate as string)}{" "}
-                              <small>/ night</small>
-                            </div>
-                            <div className="room-footer">
-                              <span className="availability">
-                                {(type as RoomType).available} available
-                              </span>
-                              <button
-                                className="button small"
-                                disabled={busy}
-                                onClick={() => {
-                                  if (!user) {
-                                    setAuth("login");
-                                    return;
-                                  }
-                                  setSelection(type as RoomType);
-                                  setSpecial("");
-                                }}
-                              >
-                                Select <ArrowRight size={15} />
-                              </button>
-                            </div>
-                          </>
-                        ) : (
-                          <div className="room-footer">
-                            <span className="muted">
-                              Search to check the rate
-                            </span>
-                            <BedDouble size={18} />
-                          </div>
-                        )}
+                        <div className="price">
+                          {money(type.base_rate)} <small>/ night</small>
+                        </div>
+                        <div className="room-footer">
+                          <span className="availability">
+                            {type.available} available
+                          </span>
+                          <button
+                            className="button small"
+                            disabled={busy}
+                            onClick={() => {
+                              if (!user) {
+                                setAuth("login");
+                                return;
+                              }
+                              setSelection(type);
+                              setSpecial("");
+                            }}
+                          >
+                            Select <ArrowRight size={15} />
+                          </button>
+                        </div>
                       </div>
                     </article>
                   ))}
                 </div>
-              )}
+              ) : null}
             </>
           )}
-          {dataLoading && tab !== "search" && (
+          {dataLoading && tab !== "search" && tab !== "profile" && (
             <p role="status" className="muted">
               Loading…
             </p>
@@ -544,7 +648,7 @@ export default function HotelPage() {
             <>
               <div className="toolbar">
                 <div>
-                  <h2>
+                  <h2 id="my-bookings">
                     {user?.role === "guest" ? "Your bookings" : "Bookings list"}
                   </h2>
                   <p className="muted">
@@ -980,35 +1084,14 @@ export default function HotelPage() {
               </div>
             </>
           )}
-          {tab === "profile" && !dataLoading && (
-            <form
-              className="panel profile-form"
-              onSubmit={(e) => {
-                e.preventDefault();
-                action(async () => {
-                  await api("profile", "PATCH", { fullName: profileName });
-                  setMessage("Profile saved");
-                });
-              }}
-            >
-              <label>
-                Full name
-                <input
-                  required
-                  minLength={2}
-                  maxLength={100}
-                  value={profileName}
-                  onChange={(e) => setProfileName(e.target.value)}
-                />
-              </label>
-              <label>
-                Account email
-                <input value={user?.email || ""} disabled />
-              </label>
-              <button disabled={busy} className="button">
-                Save
-              </button>
-            </form>
+          {tab === "profile" && user?.role === "guest" && (
+            <GuestProfile
+              key={user.account_id}
+              email={user.email}
+              today={today}
+              onViewBookings={() => navigate("bookings")}
+              onFindRoom={() => navigate("search")}
+            />
           )}
           <footer>BIS project · Hotel Booking System</footer>
         </main>
@@ -1175,7 +1258,7 @@ export default function HotelPage() {
             </label>
             <div className="total">
               <span>
-                Total for the stay
+                Estimated total for the stay
                 <small>{money(selection.base_rate)} / night</small>
               </span>
               <strong>

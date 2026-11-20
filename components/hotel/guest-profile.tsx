@@ -1,0 +1,206 @@
+import { useEffect, useState, type FormEvent } from "react";
+import { api, statuses, type Booking } from "./types";
+
+type Profile = {
+  full_name: string;
+  email: string;
+};
+
+const stayDate = new Intl.DateTimeFormat("en-GB", {
+  dateStyle: "medium",
+  timeZone: "UTC",
+});
+
+export function GuestProfile({
+  email,
+  today,
+  onViewBookings,
+  onFindRoom,
+}: {
+  email: string;
+  today: string;
+  onViewBookings: () => void;
+  onFindRoom: () => void;
+}) {
+  const [profile, setProfile] = useState<Profile | null>(null);
+  const [fullName, setFullName] = useState("");
+  const [bookings, setBookings] = useState<Booking[] | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [error, setError] = useState("");
+  const contactEmail = profile?.email.trim();
+  const upcoming = bookings
+    ?.filter(
+      (booking) =>
+        booking.status === "confirmed" &&
+        booking.check_in >= today &&
+        !booking.checked_in_at,
+    )
+    .sort((a, b) => a.check_in.localeCompare(b.check_in))[0];
+
+  useEffect(() => {
+    let active = true;
+    async function load() {
+      const [details, history] = await Promise.allSettled([
+        api<{ profile: Profile | null }>("profile"),
+        api<{ bookings: Booking[] }>("bookings"),
+      ]);
+      if (!active) return;
+      if (details.status === "fulfilled") {
+        setProfile(details.value.profile);
+        setFullName(details.value.profile?.full_name.trim() ?? "");
+      } else {
+        setError("Could not load your guest details.");
+      }
+      if (history.status === "fulfilled") setBookings(history.value.bookings);
+      setLoading(false);
+    }
+    void load();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  async function save(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setSaving(true);
+    setSaved(false);
+    setError("");
+    const name = fullName.trim();
+    try {
+      await api("profile", "PATCH", { fullName: name });
+      setFullName(name);
+      setSaved(true);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not save your profile.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (loading) {
+    return (
+      <p role="status" className="muted">
+        Loading profile…
+      </p>
+    );
+  }
+
+  return (
+    <div className="profile-grid">
+      <form className="panel" onSubmit={save}>
+        <h2>Personal details</h2>
+        {error && (
+          <p role="alert" className="notice error">
+            {error}
+          </p>
+        )}
+        {saved && (
+          <p role="status" className="notice success">
+            Profile saved
+          </p>
+        )}
+        <dl className="profile-details">
+          <div>
+            <dt>Account email</dt>
+            <dd>{email}</dd>
+          </div>
+          {contactEmail &&
+            contactEmail.toLowerCase() !== email.trim().toLowerCase() && (
+              <div>
+                <dt>Contact email</dt>
+                <dd>{contactEmail}</dd>
+              </div>
+            )}
+        </dl>
+        {profile ? (
+          <>
+            <label>
+              Full name
+              <input
+                required
+                minLength={2}
+                maxLength={100}
+                value={fullName}
+                disabled={saving}
+                placeholder="Not provided"
+                onChange={(e) => {
+                  setFullName(e.target.value);
+                  setSaved(false);
+                }}
+              />
+            </label>
+            <button disabled={saving} className="button">
+              {saving ? "Saving…" : "Save"}
+            </button>
+          </>
+        ) : (
+          !error && <p className="muted">Guest details are unavailable.</p>
+        )}
+      </form>
+      <section className="panel">
+        <h2>Upcoming stay</h2>
+        {bookings === null ? (
+          <p className="muted">Could not load your bookings.</p>
+        ) : upcoming ? (
+          <>
+            <dl className="profile-details stay-details">
+              <div>
+                <dt>Check-in</dt>
+                <dd>
+                  <time dateTime={upcoming.check_in}>
+                    {stayDate.format(new Date(upcoming.check_in))}
+                  </time>
+                </dd>
+              </div>
+              {upcoming.check_out && (
+                <div>
+                  <dt>Check-out</dt>
+                  <dd>
+                    <time dateTime={upcoming.check_out}>
+                      {stayDate.format(new Date(upcoming.check_out))}
+                    </time>
+                  </dd>
+                </div>
+              )}
+              {upcoming.type_name && (
+                <div>
+                  <dt>Room type</dt>
+                  <dd>{upcoming.type_name}</dd>
+                </div>
+              )}
+              <div>
+                <dt>Status</dt>
+                <dd>
+                  <span className="badge confirmed">{statuses.confirmed}</span>
+                </dd>
+              </div>
+            </dl>
+            <a
+              className="text-button"
+              href="#my-bookings"
+              onClick={(event) => {
+                event.preventDefault();
+                onViewBookings();
+              }}
+            >
+              View my bookings
+            </a>
+          </>
+        ) : (
+          <>
+            <p className="muted">No upcoming stays.</p>
+            <button
+              className="button secondary"
+              type="button"
+              onClick={onFindRoom}
+            >
+              Find a room
+            </button>
+          </>
+        )}
+      </section>
+    </div>
+  );
+}

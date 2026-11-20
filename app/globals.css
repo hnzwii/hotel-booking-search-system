@@ -214,13 +214,34 @@ input:disabled {
 }
 .search-bar {
   display: grid;
-  grid-template-columns: 1fr 1fr 0.7fr auto;
-  gap: 16px;
+  grid-template-columns:
+    repeat(2, minmax(0, 1.05fr)) minmax(0, 0.75fr) minmax(0, 1.15fr)
+    minmax(0, 0.9fr) minmax(0, 1.15fr) auto;
+  gap: 8px 12px;
   align-items: end;
   padding: 18px;
   border: 1px solid #ddd;
   background: #fafafa;
   margin-bottom: 28px;
+}
+.search-bar label,
+.search-bar input,
+.search-bar select {
+  min-width: 0;
+}
+.search-filter-actions {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+}
+.search-filter-actions .text-button {
+  margin-left: auto;
+  white-space: nowrap;
+}
+.search-filter-actions p {
+  color: #922b21;
 }
 .section-title {
   display: flex;
@@ -312,6 +333,9 @@ input:disabled {
 .empty p {
   margin-top: 8px;
   color: #666;
+}
+.empty .button {
+  margin-top: 12px;
 }
 .toolbar {
   display: flex;
@@ -406,8 +430,27 @@ td small {
   flex: 1;
   margin: 0;
 }
-.profile-form {
-  max-width: 480px;
+.profile-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 15px;
+  align-items: start;
+}
+.profile-details {
+  display: grid;
+  gap: 12px;
+  margin: 15px 0;
+  overflow-wrap: anywhere;
+}
+.profile-details dt {
+  font-size: 13px;
+  color: #666;
+}
+.profile-details dd {
+  margin: 2px 0 0;
+}
+.stay-details {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 .quality-ok {
   display: flex;
@@ -472,13 +515,19 @@ dialog::backdrop {
 .total strong {
   font-size: 21px;
 }
+@media (max-width: 960px) {
+  .search-bar {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .search-submit {
+    grid-column: 1 / -1;
+  }
+}
 @media (max-width: 760px) {
   .room-grid,
-  .rate-grid {
+  .rate-grid,
+  .profile-grid {
     grid-template-columns: 1fr;
-  }
-  .search-bar {
-    grid-template-columns: 1fr 1fr;
   }
   .date-chip {
     display: none;
@@ -499,6 +548,11 @@ dialog::backdrop {
   }
   .inline-form label {
     min-width: 120px;
+  }
+}
+@media (max-width: 600px) {
+  .search-bar {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 @media (max-width: 440px) {

@@ -176,6 +176,8 @@ async function handle(
         "manager",
         "housekeeping",
       ]);
+      if (actor.role === "guest" && !actor.guest_id)
+        return json({ bookings: [] });
       const arrival = url.searchParams.get("arrival");
       if (arrival) dateValue.parse(arrival);
       if (actor.role === "housekeeping")
