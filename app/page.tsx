@@ -58,16 +58,54 @@ const subtitles: Record<Exclude<Tab, "profile">, string> = {
   inventory: "Manage physical rooms and room type rates.",
   quality: "Check duplicate contacts and review changes.",
 };
-const descriptions: Record<string, string> = {
-  STD: "A standard room for up to 2 guests.",
-  DLX: "A larger room for up to 3 guests.",
-  STE: "A suite for up to 4 guests.",
+type RoomDetails = {
+  description?: string | null;
+  size_m2?: number | null;
+  bed_type?: string | null;
+  view_type?: string | null;
+  amenities?: string[] | null;
+  photos?: string[] | null;
 };
+type DetailedRoom = RoomType & RoomDetails;
+
+function RoomGallery({ room }: { room: DetailedRoom }) {
+  const [index, setIndex] = useState(0);
+  const photos = room.photos?.length ? room.photos : ["/placeholder.jpg"];
+  const current = index % photos.length;
+  return (
+    <div style={{ position: "relative", width: "100%" }}>
+      <img src={photos[current]} alt={`${room.type_name} — photo ${current + 1}`} style={{ width: "100%", height: 220, objectFit: "cover", display: "block", borderRadius: 10 }} />
+      {photos.length > 1 && (
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "8px 0" }}>
+          <button type="button" className="button secondary small" aria-label="Previous photo" onClick={() => setIndex((current + photos.length - 1) % photos.length)}>‹</button>
+          <small>{current + 1} / {photos.length}</small>
+          <button type="button" className="button secondary small" aria-label="Next photo" onClick={() => setIndex((current + 1) % photos.length)}>›</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function RoomFacts({ room, full = false }: { room: DetailedRoom; full?: boolean }) {
+  const facts = [room.size_m2 ? `${room.size_m2} m²` : null, room.bed_type, room.view_type].filter(Boolean);
+  const amenities = full ? room.amenities ?? [] : (room.amenities ?? []).slice(0, 4);
+  return (
+    <div style={{ display: "grid", gap: 10, margin: "12px 0" }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+        {facts.map((fact, i) => <span key={i} style={{ border: "1px solid #cbd5e1", borderRadius: 6, padding: "4px 8px", fontSize: 13 }}>{fact}</span>)}
+      </div>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+        {amenities.map((item) => <span key={item} style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 13 }}><Check size={14} />{item}</span>)}
+      </div>
+    </div>
+  );
+}
+
 type Category = Pick<RoomType, "type_code" | "type_name">;
 type SearchResult =
   | { status: "idle" | "loading" }
   | { status: "error"; message: string }
-  | { status: "success"; types: RoomType[] };
+  | { status: "success"; types: DetailedRoom[] };
 function plusDay(date: string, days: number) {
   const d = new Date(date + "T00:00:00Z");
   d.setUTCDate(d.getUTCDate() + days);
@@ -96,11 +134,12 @@ export default function HotelPage() {
     [category, setCategory] = useState(""),
     [maxPrice, setMaxPrice] = useState(""),
     [priceOrder, setPriceOrder] = useState("default");
-  const [selection, setSelection] = useState<RoomType | null>(null),
+  const [selection, setSelection] = useState<DetailedRoom | null>(null),
     [special, setSpecial] = useState(""),
     [guestId, setGuestId] = useState(""),
     [guestName, setGuestName] = useState(""),
     [guestEmail, setGuestEmail] = useState("");
+  const [details, setDetails] = useState<DetailedRoom | null>(null);
   const [bookings, setBookings] = useState<Booking[]>([]),
     [arrival, setArrival] = useState(""),
     [rooms, setRooms] = useState<Room[]>([]),
@@ -236,7 +275,7 @@ export default function HotelPage() {
     setError("");
     setMessage("");
     try {
-      const d = await api<{ types: RoomType[] }>(
+      const d = await api<{ types: DetailedRoom[] }>(
         `availability?checkIn=${checkIn}&checkOut=${checkOut}&guests=${count}`,
       );
       if (request !== searchRequest.current) return;
@@ -607,6 +646,7 @@ export default function HotelPage() {
                 <div className="room-grid">
                   {visibleTypes.map((type) => (
                     <article className="room-card" key={type.type_code}>
+                      <RoomGallery room={type} />
                       <div className="room-body">
                         <div className="room-title">
                           <h3>{type.type_name}</h3>
@@ -614,7 +654,9 @@ export default function HotelPage() {
                             <Users size={15} /> up to {type.capacity}
                           </span>
                         </div>
-                        <p>{descriptions[type.type_code]}</p>
+                        <p>{type.description || `${type.type_name} for up to ${type.capacity} guests.`}</p>
+                        <RoomFacts room={type} />
+                        <button type="button" className="text-button" onClick={() => setDetails(type)}>View Details <ChevronRight size={15} /></button>
                         <div className="price">
                           {money(type.base_rate)} <small>/ night</small>
                         </div>
@@ -1207,6 +1249,24 @@ export default function HotelPage() {
           </form>
         </Dialog>
       )}
+      {details && (
+        <Dialog title={details.type_name} onClose={() => setDetails(null)}>
+          <div className="stack">
+            <RoomGallery key={details.type_code} room={details} />
+            <p>{details.description || `${details.type_name} for up to ${details.capacity} guests.`}</p>
+            <p><Users size={16} /> Up to {details.capacity} guests</p>
+            <h3>Room facilities</h3>
+            <RoomFacts room={details} full />
+            <div className="price">{money(details.base_rate)} <small>/ night</small></div>
+            <button type="button" className="button" disabled={busy} onClick={() => {
+              setDetails(null);
+              if (!user) { setAuth("login"); return; }
+              setSelection(details);
+              setSpecial("");
+            }}>Select room <ArrowRight size={15} /></button>
+          </div>
+        </Dialog>
+      )}
       {selection && (
         <Dialog
           title="Booking details"
@@ -1223,6 +1283,8 @@ export default function HotelPage() {
                 {error}
               </div>
             )}
+            <RoomGallery key={selection.type_code} room={selection} />
+            <RoomFacts room={selection} />
             <div className="booking-summary">
               <BedDouble size={28} />
               <div>
