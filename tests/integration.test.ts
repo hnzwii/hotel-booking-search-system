@@ -754,5 +754,92 @@ await test("profile and forgotten-password email links", async () => {
     200,
   );
 });
+await test("reception reviews guest cancellation requests and only approval releases the room", async () => {
+  const owner = new Browser();
+  await owner.register("Cancellation Guest");
+  const stranger = new Browser();
+  await stranger.login("guest");
+  const desk = new Browser();
+  await desk.login("reception");
+  for (const decision of ["approved", "rejected"] as const) {
+    const dates = stay(decision === "approved" ? 150 : 160);
+    const available = async () => {
+      const response = await owner.call(
+        `availability?checkIn=${dates.checkIn}&checkOut=${dates.checkOut}&guests=2`,
+      );
+      return (
+        response.data.types.find(
+          (t: { type_code: string }) => t.type_code === dates.typeCode,
+        )?.available ?? 0
+      );
+    };
+    const before = await available();
+    const created = await owner.call("bookings", "POST", dates, randomUUID());
+    assert.equal(created.status, 201);
+    const id = created.data.booking.booking_id;
+    const endpoint = "cancellations/" + id;
+    if (decision === "rejected")
+      await pool.query(
+        "UPDATE bookings SET status='confirmed' WHERE booking_id=$1",
+        [id],
+      );
+    assert.equal((await owner.call("cancellations")).status, 403);
+    assert.equal((await stranger.call(endpoint, "POST")).status, 404);
+    assert.equal(
+      (await owner.call(endpoint, "PATCH", { decision })).status,
+      403,
+    );
+    assert.equal(
+      (await desk.call(endpoint, "PATCH", { decision })).status,
+      409,
+    );
+    for (const result of await Promise.all([
+      owner.call(endpoint, "POST"),
+      owner.call(endpoint, "POST"),
+    ]))
+      assert.equal(result.status, 200);
+    const queue = () => desk.call("cancellations");
+    assert.equal(
+      (await queue()).data.requests.filter(
+        (b: { booking_id: string }) => b.booking_id === id,
+      ).length,
+      1,
+    );
+    assert.equal(await available(), before - 1);
+    assert.equal(
+      (await desk.call(endpoint, "PATCH", { decision })).status,
+      200,
+    );
+    assert.equal(
+      (await desk.call(endpoint, "PATCH", { decision })).status,
+      200,
+    );
+    assert.equal(
+      (
+        await desk.call(endpoint, "PATCH", {
+          decision: decision === "approved" ? "rejected" : "approved",
+        })
+      ).status,
+      409,
+    );
+    assert.ok(
+      !(await queue()).data.requests.some(
+        (b: { booking_id: string }) => b.booking_id === id,
+      ),
+    );
+    const mine = (await owner.call("bookings")).data.bookings.find(
+      (b: { booking_id: string }) => b.booking_id === id,
+    );
+    assert.equal(mine.cancellation_status, decision);
+    assert.equal(
+      mine.status,
+      decision === "approved" ? "cancelled" : "confirmed",
+    );
+    assert.equal(
+      await available(),
+      decision === "approved" ? before : before - 1,
+    );
+  }
+});
 await pool.end();
 await new Promise<void>((resolve) => smtp.close(resolve));

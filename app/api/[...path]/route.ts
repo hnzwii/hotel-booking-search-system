@@ -198,6 +198,70 @@ async function handle(
       });
       return json({ ok: true });
     }
+    if (path === "cancellations" && method === "GET") {
+      await requireUser(["reception"]);
+      return json({
+        requests: (
+          await pool.query(
+            `SELECT b.booking_id, b.check_in::text, b.check_out::text, g.full_name, r.room_number
+         FROM bookings b JOIN guests g USING(guest_id) JOIN rooms r USING(room_id)
+         WHERE b.cancellation_status='pending' ORDER BY b.cancellation_requested_at, b.booking_id`,
+          )
+        ).rows,
+      });
+    }
+    if (
+      /^cancellations\/[^/]+$/.test(path) &&
+      (method === "POST" || method === "PATCH")
+    ) {
+      await requireUser(method === "POST" ? ["guest"] : ["reception"]);
+      const id = z.string().max(12).parse(path.split("/")[1]);
+      const status =
+        method === "POST"
+          ? "pending"
+          : z
+              .object({
+                decision: z.enum(["approved", "rejected"]),
+              })
+              .parse(await body()).decision;
+      await transaction(async (db) => {
+        const booking = (
+          await db.query(
+            "SELECT guest_id,status,checked_in_at,cancellation_status FROM bookings WHERE booking_id=$1 FOR UPDATE",
+            [id],
+          )
+        ).rows[0];
+        if (
+          !booking ||
+          (actor.role === "guest" && booking.guest_id !== actor.guest_id)
+        )
+          throw new HttpError(404, "Booking not found");
+        if (booking.cancellation_status === status) return;
+        if (
+          !["confirmed", "pending"].includes(booking.status) ||
+          booking.checked_in_at
+        )
+          throw new HttpError(409, "This stay can no longer be cancelled");
+        if (status === "pending") {
+          if (booking.cancellation_status)
+            throw new HttpError(409, "This request has already been reviewed");
+          await db.query(
+            "UPDATE bookings SET cancellation_status='pending', cancellation_requested_at=now() WHERE booking_id=$1",
+            [id],
+          );
+        } else {
+          if (booking.cancellation_status !== "pending")
+            throw new HttpError(409, "No pending request for this booking");
+          await db.query(
+            `UPDATE bookings SET cancellation_status=$2,
+            status=CASE WHEN $2='approved' THEN 'cancelled' ELSE status END WHERE booking_id=$1`,
+            [id, status],
+          );
+        }
+        await audit(db, actor, "cancellation." + status, id);
+      });
+      return json({ ok: true });
+    }
     if (path === "bookings" && method === "POST") {
       await requireUser(bookingRoles);
       return json(

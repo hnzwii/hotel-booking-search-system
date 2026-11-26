@@ -19,7 +19,14 @@ export type Room = {
   type_code: string;
   operational_status: "ready" | "maintenance";
 };
+export const cancellationLabels = {
+  pending: "Awaiting review",
+  approved: "Approved",
+  rejected: "Declined",
+  closed: "Closed — stay already started or completed",
+};
 export type Booking = {
+  cancellation_status: keyof typeof cancellationLabels | null;
   checked_in_at: string | null;
   checked_out_at: string | null;
   booking_id: string;

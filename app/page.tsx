@@ -19,6 +19,7 @@ import { GuestProfile } from "@/components/hotel/guest-profile";
 import { PaymentDialog } from "@/components/hotel/payment-dialog";
 import {
   api,
+  cancellationLabels,
   dateLabel,
   money,
   roles,
@@ -31,6 +32,7 @@ import {
   type Quality,
 } from "@/components/hotel/types";
 type Tab =
+  | "cancellations"
   | "staff"
   | "housekeeping"
   | "search"
@@ -47,6 +49,7 @@ const authTitles = {
   reset: "Set a new password",
 };
 const titles: Record<Tab, string> = {
+  cancellations: "Cancellation requests",
   staff: "Staff accounts",
   housekeeping: "Housekeeping",
   search: "Find a room",
@@ -57,6 +60,7 @@ const titles: Record<Tab, string> = {
   profile: "My profile",
 };
 const subtitles: Record<Exclude<Tab, "profile">, string> = {
+  cancellations: "Review guest requests to cancel a booking.",
   staff: "Create staff accounts, assign roles and manage access.",
   housekeeping: "Track room cleaning and readiness for arrival.",
   search: "Select dates and the number of guests.",
@@ -221,6 +225,11 @@ export default function HotelPage() {
     [guestName, setGuestName] = useState(""),
     [guestEmail, setGuestEmail] = useState("");
   const [details, setDetails] = useState<DetailedRoom | null>(null);
+  type CancellationRow = Pick<
+    Booking,
+    "booking_id" | "room_number" | "full_name" | "check_in" | "check_out"
+  >;
+  const [requests, setRequests] = useState<CancellationRow[]>([]);
   const [bookings, setBookings] = useState<Booking[]>([]),
     [arrival, setArrival] = useState(""),
     [rooms, setRooms] = useState<Room[]>([]),
@@ -284,6 +293,19 @@ export default function HotelPage() {
       setBusy(false);
     }
   }
+  function reviewCancellation(id: string, decision: "approved" | "rejected") {
+    return action(async () => {
+      await api("cancellations/" + id, "PATCH", { decision });
+      setRequests((current) =>
+        current.filter((request) => request.booking_id !== id),
+      );
+      setMessage(
+        decision === "approved"
+          ? "Cancellation approved. Booking cancelled."
+          : "Request declined. Booking retained.",
+      );
+    });
+  }
   async function session() {
     const data = await api<{ user: User | null; today: string }>("session");
     setUser(data.user);
@@ -327,6 +349,10 @@ export default function HotelPage() {
     setDataLoading(true);
     setError("");
     async function load() {
+      if (tab === "cancellations") {
+        const d = await api<{ requests: CancellationRow[] }>("cancellations");
+        if (active) setRequests(d.requests);
+      }
       if (tab === "bookings") {
         const d = await api<{ bookings: Booking[] }>(
           `bookings${arrival ? "?arrival=" + arrival : ""}`,
@@ -524,6 +550,12 @@ export default function HotelPage() {
         label: "Data quality",
         icon: ShieldCheck,
         show: !!user && ["admin", "manager", "steward"].includes(user.role),
+      },
+      {
+        id: "cancellations",
+        label: titles.cancellations,
+        icon: CalendarDays,
+        show: user?.role === "reception",
       },
       {
         id: "profile",
@@ -840,6 +872,76 @@ export default function HotelPage() {
               Loading…
             </p>
           )}
+          {tab === "cancellations" &&
+            user?.role === "reception" &&
+            !dataLoading && (
+              <>
+                <button
+                  className="button secondary small"
+                  disabled={busy}
+                  onClick={refresh}
+                >
+                  Refresh requests
+                </button>
+                {requests.length === 0 ? (
+                  <p className="muted">No requests awaiting review.</p>
+                ) : (
+                  <div className="table-wrap">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>Booking / room</th>
+                          <th>Guest</th>
+                          <th>Stay</th>
+                          <th>Decision</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {requests.map((b) => (
+                          <tr key={b.booking_id}>
+                            <td>
+                              <strong>№ {b.room_number}</strong>
+                              <small>{b.booking_id}</small>
+                            </td>
+                            <td>{b.full_name}</td>
+                            <td>
+                              {b.check_in} — {b.check_out}
+                            </td>
+                            <td>
+                              <div className="profile-actions">
+                                {(["approved", "rejected"] as const).map(
+                                  (decision) => (
+                                    <button
+                                      key={decision}
+                                      className={
+                                        decision === "approved"
+                                          ? "button small"
+                                          : "button small secondary"
+                                      }
+                                      disabled={busy}
+                                      onClick={() =>
+                                        reviewCancellation(
+                                          b.booking_id,
+                                          decision,
+                                        )
+                                      }
+                                    >
+                                      {decision === "approved"
+                                        ? "Approve"
+                                        : "Decline"}
+                                    </button>
+                                  ),
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </>
+            )}
           {tab === "bookings" && !dataLoading && (
             <>
               <div className="toolbar">
@@ -945,6 +1047,35 @@ export default function HotelPage() {
                                     Pay
                                   </button>
                                 )}
+                              {user?.role === "guest" &&
+                                (b.cancellation_status ? (
+                                  <small>
+                                    Cancellation:{" "}
+                                    {cancellationLabels[b.cancellation_status]}
+                                  </small>
+                                ) : (
+                                  ["confirmed", "pending"].includes(b.status) &&
+                                  !b.checked_in_at && (
+                                    <button
+                                      className="text-button"
+                                      disabled={busy}
+                                      onClick={() =>
+                                        action(async () => {
+                                          await api(
+                                            "cancellations/" + b.booking_id,
+                                            "POST",
+                                          );
+                                          setMessage(
+                                            "Cancellation requested. You can follow the decision in My profile.",
+                                          );
+                                          refresh();
+                                        })
+                                      }
+                                    >
+                                      Request cancellation
+                                    </button>
+                                  )
+                                ))}
                               {canManage && b.status === "pending" && (
                                 <button
                                   className="text-button"

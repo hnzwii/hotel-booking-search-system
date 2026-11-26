@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode, type FormEvent } from "react";
-import { api, statuses, type Booking } from "./types";
+import { api, cancellationLabels, statuses, type Booking } from "./types";
 
 type Profile = {
   full_name: string;
@@ -210,6 +210,25 @@ export function GuestProfile({
           </>
         )}
       </section>
+      {bookings?.some((b) => b.cancellation_status) && (
+        <section className="panel">
+          <h2>Cancellation requests</h2>
+          <dl className="profile-details">
+            {bookings.map(
+              (b) =>
+                b.cancellation_status && (
+                  <div key={b.booking_id}>
+                    <dt>
+                      {b.booking_id} · Room {b.room_number} · {b.check_in} –{" "}
+                      {b.check_out}
+                    </dt>
+                    <dd>{cancellationLabels[b.cancellation_status]}</dd>
+                  </div>
+                ),
+            )}
+          </dl>
+        </section>
+      )}
     </div>
   );
 }
