@@ -91,7 +91,7 @@ Guest contact email and account sign-in email are separate. Editing a contact do
 - A room with pending or confirmed bookings ending after today cannot be put under maintenance until those bookings are moved or cancelled.
 - Booking history is preserved. Foreign keys restrict deletion of referenced parent records.
 
-Guests can open **Pay** from **My bookings** to create or resume a demo payment. Kaspi QR encodes the demo payment ID. The Card form validates sample entries in the browser and accepts only the demo card number shown in the form. The booking and payment stay pending. A manager or administrator can cancel a pending booking from **Bookings**. Email/SMS delivery, password recovery and public staff registration are not implemented.
+Guests can open **Pay** from **My bookings** to create or resume a demo payment. Kaspi QR encodes the demo payment ID. The Card form validates sample entries in the browser and accepts only the demo card number shown in the form. The booking and payment stay pending. A manager or administrator can cancel a pending booking from **Bookings**. Account verification and password changes use email.
 
 ## Project structure
 
@@ -222,3 +222,22 @@ After updating, run `npm run db:migrate` and `npm run db:seed` to apply migratio
 - **Housekeeping:** **Housekeeping** shows room occupancy and cleaning status without guest contacts or prices. The workflow is **clean → dirty → cleaning → clean**. Rooms under maintenance cannot be marked clean.
 
 Check-in is available from the arrival date until before the departure date, requires a ready, clean, unoccupied room, and keeps the booking confirmed so it still blocks availability. Occupied stays cannot be cancelled or moved through the generic booking editor. Check-out requires prior check-in, permits early departure, completes the booking and marks the room dirty in one transaction. Repeated check-in/check-out attempts return a conflict. Cleaning does not block advance reservations, but always blocks check-in until finished. Occupied rooms cannot be put under maintenance, including overdue stays. Every staff mutation is audited.
+
+## Account email
+
+Apply the account email migration with `npm run db:migrate` when running outside Compose.
+Registration sends a confirmation link valid for 24 hours. Guests choose their
+password when they confirm their email. Register again with the same address
+to request a replacement. Forgot password and My profile both send a 30-minute
+link to the account email. Completing a password change ends all existing
+sessions for that account. Replacement emails can be requested once per minute.
+
+Local Docker Compose includes Mailpit. Open http://localhost:8025 to read
+development messages. When running Next.js outside Compose, start Mailpit with
+`docker compose up -d mailpit` and set `SMTP_HOST=localhost` in .env.
+
+For delivery to real addresses, set APP_ORIGIN to the public HTTPS origin,
+MAIL_FROM to your verified sender, and SMTP_HOST, SMTP_PORT, SMTP_USER and
+SMTP_PASSWORD to your provider’s settings. Use SMTP_REQUIRE_TLS=true with
+STARTTLS (usually port 587), or port 465 for implicit TLS. Existing accounts
+and accounts provisioned by staff retain their current sign-in access.

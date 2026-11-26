@@ -31,12 +31,14 @@ export async function requireUser(roles?: Role[]) {
     throw new HttpError(403, "Permission denied");
   return actor;
 }
-export async function startSession(accountId: string) {
+export async function startSession(accountId: string, passwordHash: string) {
   const token = randomBytes(32).toString("hex");
-  await pool.query(
-    "INSERT INTO sessions VALUES($1,$2,now()+interval '12 hours')",
-    [digest(token), accountId],
+  const result = await pool.query(
+    `INSERT INTO sessions SELECT $1,account_id,now()+interval '12 hours' FROM accounts
+     WHERE account_id=$2 AND password_hash=$3 AND is_active AND NOT email_pending FOR SHARE`,
+    [digest(token), accountId, passwordHash],
   );
+  if (!result.rowCount) throw new HttpError(401, "Please sign in again");
   (await cookies()).set("hotel_session", token, {
     httpOnly: true,
     sameSite: "lax",

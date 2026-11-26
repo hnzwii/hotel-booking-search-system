@@ -1,4 +1,5 @@
 import { staffRequest } from "@/lib/server/staff";
+import { finishAccountLink, sendAccountLink } from "@/lib/server/account-email";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { pool, transaction } from "@/lib/server/db";
@@ -99,12 +100,30 @@ async function handle(
       );
       if (!account || !account.is_active || !valid)
         throw new HttpError(401, "Incorrect email or password");
-      await startSession(account.account_id);
+      if (account.email_pending)
+        throw new HttpError(
+          403,
+          "Confirm your account using the registration email",
+        );
+      await startSession(account.account_id, account.password_hash);
       return json({ ok: true });
     }
     if (path === "register" && method === "POST") {
-      const data = credentials.merge(guestFields).parse(await body());
-      const accountId = await transaction(async (db) => {
+      const data = guestFields.parse(await body());
+      await transaction(async (db) => {
+        await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [
+          "register:" + data.email,
+        ]);
+        if (
+          (
+            await db.query("SELECT 1 FROM accounts WHERE email=$1", [
+              data.email,
+            ])
+          ).rowCount
+        ) {
+          await sendAccountLink(db, data.email, "verify");
+          return;
+        }
         const guestId = newId("GST");
         const id = randomUUID();
         await db.query(
@@ -112,13 +131,25 @@ async function handle(
           [guestId, data.fullName, data.email],
         );
         await db.query(
-          "INSERT INTO accounts(account_id,email,password_hash,role,guest_id) VALUES($1,$2,$3,'guest',$4)",
-          [id, data.email, hashPassword(data.password), guestId],
+          "INSERT INTO accounts(account_id,email,password_hash,role,guest_id,email_pending) VALUES($1,$2,$3,'guest',$4,true)",
+          [id, data.email, hashPassword(randomUUID()), guestId],
         );
-        return id;
+        await sendAccountLink(db, data.email, "verify");
       });
-      await startSession(accountId);
       return json({ ok: true }, 201);
+    }
+    if (path === "forgot-password" && method === "POST") {
+      const { email } = credentials.pick({ email: true }).parse(await body());
+      await transaction((db) => sendAccountLink(db, email, "reset"));
+      return json({ ok: true });
+    }
+    if ((path === "verify" || path === "reset") && method === "POST") {
+      const data = credentials
+        .pick({ password: true })
+        .extend({ token: z.string().regex(/^[a-f0-9]{64}$/) })
+        .parse(await body());
+      await finishAccountLink(data.token, path, data.password);
+      return json({ ok: true });
     }
     if (path === "logout" && method === "POST") {
       await endSession();
@@ -139,6 +170,10 @@ async function handle(
       });
     }
     const actor = await requireUser();
+    if (path === "profile/password" && method === "POST") {
+      await transaction((db) => sendAccountLink(db, actor.email, "reset"));
+      return json({ ok: true });
+    }
     const staffResult = await staffRequest(actor, path, method, body);
     if (staffResult !== undefined) return json(staffResult);
     if (path === "profile" && method === "GET")

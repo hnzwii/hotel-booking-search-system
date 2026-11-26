@@ -1,4 +1,9 @@
 services:
+  mailpit:
+    image: axllent/mailpit:v1.27
+    ports:
+      - "127.0.0.1:1025:1025"
+      - "127.0.0.1:8025:8025"
   db:
     image: postgres:17-bookworm
     environment:
@@ -33,6 +38,12 @@ services:
       DATABASE_URL: postgresql://hotel:${POSTGRES_PASSWORD}@db:5432/hotel
       APP_ORIGIN: ${APP_ORIGIN:-http://localhost:3000}
       HOTEL_TIMEZONE: ${HOTEL_TIMEZONE:-Asia/Almaty}
+      SMTP_HOST: ${SMTP_HOST:-mailpit}
+      SMTP_PORT: ${SMTP_PORT:-1025}
+      SMTP_REQUIRE_TLS: ${SMTP_REQUIRE_TLS:-false}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      MAIL_FROM: "${MAIL_FROM:-Hotel Booking <accounts@hotel.local>}"
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
     ports:
       - "127.0.0.1:3000:3000"

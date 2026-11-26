@@ -456,6 +456,24 @@ td small {
 .stay-details {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
+.profile-form {
+  display: grid;
+  gap: 16px;
+  max-width: 480px;
+}
+.profile-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+@media (max-width: 520px) {
+  .profile-actions {
+    flex-direction: column;
+  }
+  .profile-actions .button {
+    white-space: normal;
+  }
+}
 .quality-ok {
   display: flex;
   align-items: center;

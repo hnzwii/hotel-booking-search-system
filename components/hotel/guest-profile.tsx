@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type ReactNode, type FormEvent } from "react";
 import { api, statuses, type Booking } from "./types";
 
 type Profile = {
@@ -14,11 +14,13 @@ const stayDate = new Intl.DateTimeFormat("en-GB", {
 export function GuestProfile({
   email,
   today,
+  passwordButton,
   onViewBookings,
   onFindRoom,
 }: {
   email: string;
   today: string;
+  passwordButton: ReactNode;
   onViewBookings: () => void;
   onFindRoom: () => void;
 }) {
@@ -106,6 +108,10 @@ export function GuestProfile({
             <dt>Account email</dt>
             <dd>{email}</dd>
           </div>
+          <div>
+            <dt>Role</dt>
+            <dd>Guest</dd>
+          </div>
           {contactEmail &&
             contactEmail.toLowerCase() !== email.trim().toLowerCase() && (
               <div>
@@ -115,29 +121,32 @@ export function GuestProfile({
             )}
         </dl>
         {profile ? (
-          <>
-            <label>
-              Full name
-              <input
-                required
-                minLength={2}
-                maxLength={100}
-                value={fullName}
-                disabled={saving}
-                placeholder="Not provided"
-                onChange={(e) => {
-                  setFullName(e.target.value);
-                  setSaved(false);
-                }}
-              />
-            </label>
-            <button disabled={saving} className="button">
-              {saving ? "Saving…" : "Save"}
-            </button>
-          </>
+          <label>
+            Full name
+            <input
+              required
+              minLength={2}
+              maxLength={100}
+              value={fullName}
+              disabled={saving}
+              placeholder="Not provided"
+              onChange={(e) => {
+                setFullName(e.target.value);
+                setSaved(false);
+              }}
+            />
+          </label>
         ) : (
           !error && <p className="muted">Guest details are unavailable.</p>
         )}
+        <div className="profile-actions">
+          {profile && (
+            <button disabled={saving} className="button">
+              {saving ? "Saving…" : "Save name"}
+            </button>
+          )}
+          {passwordButton}
+        </div>
       </form>
       <section className="panel">
         <h2>Upcoming stay</h2>

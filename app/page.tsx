@@ -39,6 +39,13 @@ type Tab =
   | "inventory"
   | "quality"
   | "profile";
+const authTitles = {
+  login: "Sign in",
+  register: "Create account",
+  forgot: "Forgot password",
+  verify: "Confirm email and set password",
+  reset: "Set a new password",
+};
 const titles: Record<Tab, string> = {
   staff: "Staff accounts",
   housekeeping: "Housekeeping",
@@ -74,28 +81,100 @@ function RoomGallery({ room }: { room: DetailedRoom }) {
   const current = index % photos.length;
   return (
     <div style={{ position: "relative", width: "100%" }}>
-      <img src={photos[current]} alt={`${room.type_name} — photo ${current + 1}`} style={{ width: "100%", height: 220, objectFit: "cover", display: "block", borderRadius: 10 }} />
+      <img
+        src={photos[current]}
+        alt={`${room.type_name} — photo ${current + 1}`}
+        style={{
+          width: "100%",
+          height: 220,
+          objectFit: "cover",
+          display: "block",
+          borderRadius: 10,
+        }}
+      />
       {photos.length > 1 && (
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "8px 0" }}>
-          <button type="button" className="button secondary small" aria-label="Previous photo" onClick={() => setIndex((current + photos.length - 1) % photos.length)}>‹</button>
-          <small>{current + 1} / {photos.length}</small>
-          <button type="button" className="button secondary small" aria-label="Next photo" onClick={() => setIndex((current + 1) % photos.length)}>›</button>
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            padding: "8px 0",
+          }}
+        >
+          <button
+            type="button"
+            className="button secondary small"
+            aria-label="Previous photo"
+            onClick={() =>
+              setIndex((current + photos.length - 1) % photos.length)
+            }
+          >
+            ‹
+          </button>
+          <small>
+            {current + 1} / {photos.length}
+          </small>
+          <button
+            type="button"
+            className="button secondary small"
+            aria-label="Next photo"
+            onClick={() => setIndex((current + 1) % photos.length)}
+          >
+            ›
+          </button>
         </div>
       )}
     </div>
   );
 }
 
-function RoomFacts({ room, full = false }: { room: DetailedRoom; full?: boolean }) {
-  const facts = [room.size_m2 ? `${room.size_m2} m²` : null, room.bed_type, room.view_type].filter(Boolean);
-  const amenities = full ? room.amenities ?? [] : (room.amenities ?? []).slice(0, 4);
+function RoomFacts({
+  room,
+  full = false,
+}: {
+  room: DetailedRoom;
+  full?: boolean;
+}) {
+  const facts = [
+    room.size_m2 ? `${room.size_m2} m²` : null,
+    room.bed_type,
+    room.view_type,
+  ].filter(Boolean);
+  const amenities = full
+    ? (room.amenities ?? [])
+    : (room.amenities ?? []).slice(0, 4);
   return (
     <div style={{ display: "grid", gap: 10, margin: "12px 0" }}>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-        {facts.map((fact, i) => <span key={i} style={{ border: "1px solid #cbd5e1", borderRadius: 6, padding: "4px 8px", fontSize: 13 }}>{fact}</span>)}
+        {facts.map((fact, i) => (
+          <span
+            key={i}
+            style={{
+              border: "1px solid #cbd5e1",
+              borderRadius: 6,
+              padding: "4px 8px",
+              fontSize: 13,
+            }}
+          >
+            {fact}
+          </span>
+        ))}
       </div>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-        {amenities.map((item) => <span key={item} style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 13 }}><Check size={14} />{item}</span>)}
+        {amenities.map((item) => (
+          <span
+            key={item}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 4,
+              fontSize: 13,
+            }}
+          >
+            <Check size={14} />
+            {item}
+          </span>
+        ))}
       </div>
     </div>
   );
@@ -119,9 +198,11 @@ export default function HotelPage() {
     [busy, setBusy] = useState(false),
     [message, setMessage] = useState(""),
     [error, setError] = useState("");
-  const [auth, setAuth] = useState<"login" | "register" | null>(null),
+  const [auth, setAuth] = useState<keyof typeof authTitles | null>(null),
     [authEmail, setAuthEmail] = useState(""),
     [authPassword, setAuthPassword] = useState(""),
+    [emailToken, setEmailToken] = useState(""),
+    [confirmPassword, setConfirmPassword] = useState(""),
     [authName, setAuthName] = useState("");
   const [checkIn, setCheckIn] = useState(""),
     [checkOut, setCheckOut] = useState(""),
@@ -222,6 +303,17 @@ export default function HotelPage() {
     return data.user;
   }
   useEffect(() => {
+    const fragment = new URLSearchParams(window.location.hash.slice(1));
+    const flow = fragment.get("action");
+    if (flow === "verify" || flow === "reset") {
+      setEmailToken(fragment.get("token") || "");
+      setAuth(flow);
+      window.history.replaceState(
+        null,
+        "",
+        window.location.pathname + window.location.search,
+      );
+    }
     session().catch(() => {
       setError(
         "Cannot connect to the server. Make sure the database is running.",
@@ -305,7 +397,40 @@ export default function HotelPage() {
   async function authenticate(e: FormEvent) {
     e.preventDefault();
     await action(async () => {
-      await api(auth === "register" ? "register" : "login", "POST", {
+      if (auth === "verify" || auth === "reset") {
+        if (authPassword !== confirmPassword)
+          throw new Error("The passwords do not match.");
+        await api(auth, "POST", { token: emailToken, password: authPassword });
+        setEmailToken("");
+        setConfirmPassword("");
+        setAuthPassword("");
+        const person = await session();
+        if (!person) setTab("search");
+        setAuth(null);
+        setMessage(
+          auth === "verify"
+            ? "Email confirmed. You can now sign in."
+            : "Password changed. Sign in with your new password.",
+        );
+        return;
+      }
+      if (auth === "register" || auth === "forgot") {
+        await api(
+          auth === "register" ? "register" : "forgot-password",
+          "POST",
+          auth === "register"
+            ? { email: authEmail, fullName: authName }
+            : { email: authEmail },
+        );
+        setAuth(null);
+        setMessage(
+          auth === "register"
+            ? "If this address is available for registration, check your email to confirm it and set a password. To request another link, register again after one minute."
+            : "If this address has an active account, check your email for a password reset link.",
+        );
+        return;
+      }
+      await api("login", "POST", {
         email: authEmail,
         password: authPassword,
         fullName: authName,
@@ -404,9 +529,24 @@ export default function HotelPage() {
         id: "profile",
         label: "My profile",
         icon: UserRound,
-        show: user?.role === "guest",
+        show: !!user,
       },
     ];
+  const passwordButton = (
+    <button
+      className="button secondary"
+      type="button"
+      disabled={busy}
+      onClick={() =>
+        action(async () => {
+          await api("profile/password", "POST");
+          setMessage("Check your account email for a password change link.");
+        })
+      }
+    >
+      Email me a password change link
+    </button>
+  );
   return (
     <div className="app-shell">
       <aside className="sidebar">
@@ -654,9 +794,18 @@ export default function HotelPage() {
                             <Users size={15} /> up to {type.capacity}
                           </span>
                         </div>
-                        <p>{type.description || `${type.type_name} for up to ${type.capacity} guests.`}</p>
+                        <p>
+                          {type.description ||
+                            `${type.type_name} for up to ${type.capacity} guests.`}
+                        </p>
                         <RoomFacts room={type} />
-                        <button type="button" className="text-button" onClick={() => setDetails(type)}>View Details <ChevronRight size={15} /></button>
+                        <button
+                          type="button"
+                          className="text-button"
+                          onClick={() => setDetails(type)}
+                        >
+                          View Details <ChevronRight size={15} />
+                        </button>
                         <div className="price">
                           {money(type.base_rate)} <small>/ night</small>
                         </div>
@@ -1159,19 +1308,38 @@ export default function HotelPage() {
               key={user.account_id}
               email={user.email}
               today={today}
+              passwordButton={passwordButton}
               onViewBookings={() => navigate("bookings")}
               onFindRoom={() => navigate("search")}
             />
+          )}
+          {tab === "profile" && user && user.role !== "guest" && (
+            <section className="panel profile-form">
+              <dl className="profile-details">
+                <div>
+                  <dt>Account email</dt>
+                  <dd>{user.email}</dd>
+                </div>
+                <div>
+                  <dt>Role</dt>
+                  <dd>{roles[user.role]}</dd>
+                </div>
+              </dl>
+              <div className="profile-actions">{passwordButton}</div>
+            </section>
           )}
           <footer>BIS project · Hotel Booking System</footer>
         </main>
       </div>
       {auth && (
         <Dialog
-          title={auth === "login" ? "Sign in" : "Create account"}
+          title={authTitles[auth]}
           onClose={() => {
             if (!busy) {
               setAuth(null);
+              setAuthPassword("");
+              setConfirmPassword("");
+              setEmailToken("");
               setError("");
             }
           }}
@@ -1179,7 +1347,11 @@ export default function HotelPage() {
           <p className="muted">
             {auth === "login"
               ? "Sign in to view or create bookings."
-              : "Register as a guest to book a room."}
+              : auth === "register"
+                ? "We’ll email you a link to finish creating your guest account."
+                : auth === "forgot"
+                  ? "Enter your account email to request a password reset."
+                  : "Choose a password for your hotel account."}
           </p>
           <form className="stack" onSubmit={authenticate}>
             {error && (
@@ -1200,45 +1372,79 @@ export default function HotelPage() {
                 />
               </label>
             )}
-            <label>
-              Email
-              <input
-                type="email"
-                autoComplete="username"
-                required
-                value={authEmail}
-                onChange={(e) => setAuthEmail(e.target.value)}
-              />
-            </label>
-            <label>
-              Password
-              <input
-                type="password"
-                autoComplete={
-                  auth === "login" ? "current-password" : "new-password"
-                }
-                required
-                minLength={12}
-                maxLength={128}
-                value={authPassword}
-                onChange={(e) => setAuthPassword(e.target.value)}
-              />
-              <small>At least 12 characters</small>
-            </label>
+            {(auth === "login" || auth === "register" || auth === "forgot") && (
+              <label>
+                Email
+                <input
+                  type="email"
+                  autoComplete="username"
+                  required
+                  maxLength={254}
+                  value={authEmail}
+                  onChange={(e) => setAuthEmail(e.target.value)}
+                />
+              </label>
+            )}
+            {(auth === "login" || auth === "verify" || auth === "reset") && (
+              <label>
+                {auth === "login" ? "Password" : "New password"}
+                <input
+                  type="password"
+                  autoComplete={
+                    auth === "login" ? "current-password" : "new-password"
+                  }
+                  required
+                  minLength={12}
+                  maxLength={128}
+                  value={authPassword}
+                  onChange={(e) => setAuthPassword(e.target.value)}
+                />
+                <small>At least 12 characters</small>
+              </label>
+            )}
+            {(auth === "verify" || auth === "reset") && (
+              <label>
+                Confirm new password
+                <input
+                  type="password"
+                  autoComplete="new-password"
+                  required
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                />
+              </label>
+            )}
             <button disabled={busy} className="button">
               {busy
                 ? "Please wait…"
-                : auth === "login"
-                  ? "Sign in"
-                  : "Create account"}
+                : auth === "forgot"
+                  ? "Send reset link"
+                  : authTitles[auth]}
               <ArrowRight size={17} />
             </button>
+            {auth === "login" && (
+              <button
+                type="button"
+                className="text-button"
+                disabled={busy}
+                onClick={() => {
+                  setAuth("forgot");
+                  setAuthPassword("");
+                  setError("");
+                }}
+              >
+                Forgot password?
+              </button>
+            )}
             <button
               type="button"
               disabled={busy}
               className="text-button"
               onClick={() => {
                 setAuth(auth === "login" ? "register" : "login");
+                setAuthPassword("");
+                setConfirmPassword("");
+                setEmailToken("");
                 setError("");
               }}
             >
@@ -1253,17 +1459,34 @@ export default function HotelPage() {
         <Dialog title={details.type_name} onClose={() => setDetails(null)}>
           <div className="stack">
             <RoomGallery key={details.type_code} room={details} />
-            <p>{details.description || `${details.type_name} for up to ${details.capacity} guests.`}</p>
-            <p><Users size={16} /> Up to {details.capacity} guests</p>
+            <p>
+              {details.description ||
+                `${details.type_name} for up to ${details.capacity} guests.`}
+            </p>
+            <p>
+              <Users size={16} /> Up to {details.capacity} guests
+            </p>
             <h3>Room facilities</h3>
             <RoomFacts room={details} full />
-            <div className="price">{money(details.base_rate)} <small>/ night</small></div>
-            <button type="button" className="button" disabled={busy} onClick={() => {
-              setDetails(null);
-              if (!user) { setAuth("login"); return; }
-              setSelection(details);
-              setSpecial("");
-            }}>Select room <ArrowRight size={15} /></button>
+            <div className="price">
+              {money(details.base_rate)} <small>/ night</small>
+            </div>
+            <button
+              type="button"
+              className="button"
+              disabled={busy}
+              onClick={() => {
+                setDetails(null);
+                if (!user) {
+                  setAuth("login");
+                  return;
+                }
+                setSelection(details);
+                setSpecial("");
+              }}
+            >
+              Select room <ArrowRight size={15} />
+            </button>
           </div>
         </Dialog>
       )}

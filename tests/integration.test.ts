@@ -2,12 +2,41 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
+import { SMTPServer } from "smtp-server";
 const base = process.env.TEST_BASE_URL!;
 if (!base)
   throw new Error(
     "Run npm test to start the isolated test database and server",
   );
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
+
+const inbox = new Map<string, string>();
+const smtp = new SMTPServer({
+  disabledCommands: ["AUTH", "STARTTLS"],
+  onData(stream, session, callback) {
+    let raw = "";
+    stream.on("data", (chunk) => {
+      raw += chunk.toString();
+    });
+    stream.on("end", () => {
+      inbox.set(session.envelope.rcptTo[0].address, raw);
+      callback();
+    });
+  },
+});
+await new Promise<void>((resolve) =>
+  smtp.listen(Number(process.env.SMTP_PORT), "127.0.0.1", resolve),
+);
+
+function mailToken(email: string, purpose: string) {
+  const message = inbox.get(email.toLowerCase()) || "";
+  const text = message.replace(/=\r?\n/g, "").replace(/=3D/gi, "=");
+  const match = text.match(
+    new RegExp(base + "/#action=" + purpose + "&token=([a-f0-9]{64})"),
+  );
+  assert.ok(match, "Expected a confirmation link in the delivered email");
+  return match[1];
+}
 
 class Browser {
   cookie = "";
@@ -40,6 +69,30 @@ class Browser {
       fullName: name,
     });
     assert.equal(r.status, 201);
+    const email = name.replaceAll(" ", "-") + "@example.test";
+    const password = "TestingHotel2026!";
+    assert.equal((await this.call("session")).data.user, null);
+    assert.equal(
+      (await this.call("login", "POST", { email, password })).status,
+      401,
+    );
+    const token = mailToken(email, "verify");
+    assert.equal(
+      (await this.call("reset", "POST", { token, password })).status,
+      400,
+    );
+    assert.equal(
+      (await this.call("verify", "POST", { token, password })).status,
+      200,
+    );
+    assert.equal(
+      (await this.call("verify", "POST", { token, password })).status,
+      400,
+    );
+    assert.equal(
+      (await this.call("login", "POST", { email, password })).status,
+      200,
+    );
   }
 }
 const guest = new Browser(),
@@ -624,4 +677,82 @@ await test("reception stay lifecycle and housekeeping readiness", async () => {
   assert.ok(booking.checked_in_at && booking.checked_out_at);
   assert.equal((await guest.call("housekeeping")).status, 403);
 });
+await test("profile and forgotten-password email links", async () => {
+  const browser = new Browser();
+  const email = "password-test@example.test";
+  await browser.register("password-test");
+  assert.equal(
+    (await browser.call("profile", "PATCH", { fullName: "Updated Name" }))
+      .status,
+    200,
+  );
+  assert.equal(
+    (await browser.call("profile")).data.profile.full_name,
+    "Updated Name",
+  );
+  const anonymous = new Browser();
+  assert.equal((await anonymous.call("profile/password", "POST")).status, 401);
+  assert.equal(
+    (
+      await browser.call("profile/password", "POST", {
+        email: "another@example.test",
+      })
+    ).status,
+    200,
+  );
+  let token = mailToken(email, "reset");
+  const password = "ChangedHotel2026!";
+  assert.equal(
+    (await anonymous.call("reset", "POST", { token, password })).status,
+    200,
+  );
+  assert.equal((await browser.call("session")).data.user, null);
+  assert.equal(
+    (await anonymous.call("reset", "POST", { token, password })).status,
+    400,
+  );
+  assert.equal(
+    (
+      await browser.call("login", "POST", {
+        email,
+        password: "TestingHotel2026!",
+      })
+    ).status,
+    401,
+  );
+  assert.equal(
+    (await browser.call("login", "POST", { email, password })).status,
+    200,
+  );
+  const request = await anonymous.call("forgot-password", "POST", { email });
+  assert.equal(request.status, 200);
+  assert.deepEqual(
+    await anonymous.call("forgot-password", "POST", {
+      email: "unknown@example.test",
+    }),
+    request,
+  );
+  token = mailToken(email, "reset");
+  await pool.query(
+    "UPDATE account_email_links SET expires_at=now()-interval '1 second',issued_at=now()-interval '2 minutes' WHERE account_id=(SELECT account_id FROM accounts WHERE email=$1)",
+    [email],
+  );
+  assert.equal(
+    (await anonymous.call("reset", "POST", { token, password })).status,
+    400,
+  );
+  await anonymous.call("forgot-password", "POST", { email });
+  const newToken = mailToken(email, "reset");
+  assert.notEqual(newToken, token);
+  assert.equal(
+    (
+      await anonymous.call("reset", "POST", {
+        token: newToken,
+        password: "ForgotHotel2026!",
+      })
+    ).status,
+    200,
+  );
+});
 await pool.end();
+await new Promise<void>((resolve) => smtp.close(resolve));

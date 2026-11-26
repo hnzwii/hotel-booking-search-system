@@ -32,6 +32,11 @@ const env = {
   DEMO_PASSWORD: "TestHotel2026!",
   APP_ORIGIN: origin,
   TEST_BASE_URL: origin,
+  SMTP_HOST: "127.0.0.1",
+  SMTP_PORT: String(await port()),
+  SMTP_REQUIRE_TLS: "false",
+  SMTP_USER: "",
+  MAIL_FROM: "accounts@hotel.test",
   COOKIE_SECURE: "false",
   HOTEL_TIMEZONE: "Asia/Almaty",
 };
