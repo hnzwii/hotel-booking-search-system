@@ -17,6 +17,7 @@ import { StaffPanel } from "@/components/hotel/staff-panels";
 import { Dialog } from "@/components/hotel/dialog";
 import { GuestProfile } from "@/components/hotel/guest-profile";
 import { PaymentDialog } from "@/components/hotel/payment-dialog";
+import { hotelDateFormatter, isCurrentStay } from "@/lib/stays";
 import {
   api,
   bookingStatusLabel,
@@ -199,7 +200,8 @@ function plusDay(date: string, days: number) {
 export default function HotelPage() {
   const [user, setUser] = useState<User | null>(null),
     [ready, setReady] = useState(false),
-    [today, setToday] = useState("");
+    [today, setToday] = useState(""),
+    [hotelTimeZone, setHotelTimeZone] = useState("");
   const [tab, setTab] = useState<Tab>("search"),
     [busy, setBusy] = useState(false),
     [message, setMessage] = useState(""),
@@ -312,7 +314,11 @@ export default function HotelPage() {
     });
   }
   async function session() {
-    const data = await api<{ user: User | null; today: string }>("session");
+    const data = await api<{
+      user: User | null;
+      today: string;
+      hotelTimeZone: string;
+    }>("session");
     setUser(data.user);
     if (data.user && ["housekeeping", "steward"].includes(data.user.role)) {
       setTab((current) =>
@@ -324,6 +330,7 @@ export default function HotelPage() {
       );
     }
     setToday(data.today);
+    setHotelTimeZone(data.hotelTimeZone);
     setCheckIn((v) => v || data.today);
     setCheckOut((v) => v || plusDay(data.today, 1));
     setReady(true);
@@ -348,6 +355,27 @@ export default function HotelPage() {
       setReady(true);
     });
   }, []);
+  useEffect(() => {
+    if (!hotelTimeZone) return;
+    const format = hotelDateFormatter(hotelTimeZone);
+    let timer: number | undefined;
+
+    function updateDay() {
+      const now = new Date();
+      setToday(format.format(now));
+      window.clearTimeout(timer);
+      timer = window.setTimeout(updateDay, 60_000 - (now.getTime() % 60_000));
+    }
+
+    updateDay();
+    window.addEventListener("focus", updateDay);
+    document.addEventListener("visibilitychange", updateDay);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("focus", updateDay);
+      document.removeEventListener("visibilitychange", updateDay);
+    };
+  }, [hotelTimeZone]);
   useEffect(() => {
     if (!user || tab === "profile") return;
     let active = true;
@@ -1009,8 +1037,15 @@ export default function HotelPage() {
                       {bookings.map((b) => (
                         <tr key={b.booking_id}>
                           <td>
-                            <strong>№ {b.room_number}</strong>
-                            <small>{b.booking_id}</small>
+                            {b.room_number &&
+                            (staff || isCurrentStay(b, today)) ? (
+                              <>
+                                <strong>№ {b.room_number}</strong>
+                                <small>{b.booking_id}</small>
+                              </>
+                            ) : (
+                              <strong>{b.booking_id}</strong>
+                            )}
                           </td>
                           {user?.role !== "housekeeping" && (
                             <td>
@@ -1853,7 +1888,7 @@ export default function HotelPage() {
                   status: edit.status,
                   checkIn: edit.check_in,
                   checkOut: edit.check_out,
-                  roomId: edit.room_id,
+                  roomId: edit.room_id ?? undefined,
                   specialRequest: edit.special_request || "",
                 });
                 setEdit(null);
@@ -1891,7 +1926,7 @@ export default function HotelPage() {
             <label>
               Physical room
               <select
-                value={edit.room_id}
+                value={edit.room_id ?? ""}
                 onChange={(e) =>
                   setEdit({ ...edit, room_id: Number(e.target.value) })
                 }

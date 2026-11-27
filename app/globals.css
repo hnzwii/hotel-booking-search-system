@@ -440,6 +440,10 @@ td small {
   gap: 15px;
   align-items: start;
 }
+.profile-stays {
+  display: grid;
+  gap: 15px;
+}
 .profile-history {
   grid-column: 1 / -1;
   min-width: 0;
