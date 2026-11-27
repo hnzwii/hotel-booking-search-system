@@ -20,7 +20,7 @@ import { PaymentDialog } from "@/components/hotel/payment-dialog";
 import {
   api,
   bookingStatusLabel,
-  cancellationLabels,
+  cancellationRequestLabel,
   canRequestCancellation,
   dateLabel,
   money,
@@ -240,6 +240,9 @@ export default function HotelPage() {
     [quality, setQuality] = useState<Quality | null>(null);
   const [edit, setEdit] = useState<Booking | null>(null),
     [paymentBooking, setPaymentBooking] = useState<Booking | null>(null),
+    [cancellationRequest, setCancellationRequest] = useState<Booking | null>(
+      null,
+    ),
     [pendingCancellation, setPendingCancellation] = useState<Booking | null>(
       null,
     ),
@@ -1050,26 +1053,18 @@ export default function HotelPage() {
                               {user?.role === "guest" &&
                                 (b.cancellation_status ? (
                                   <small>
-                                    Cancellation:{" "}
-                                    {cancellationLabels[b.cancellation_status]}
+                                    Cancellation request:{" "}
+                                    {cancellationRequestLabel(b)}
                                   </small>
                                 ) : (
                                   canRequestCancellation(b) && (
                                     <button
                                       className="text-button"
                                       disabled={busy}
-                                      onClick={() =>
-                                        action(async () => {
-                                          await api(
-                                            "cancellations/" + b.booking_id,
-                                            "POST",
-                                          );
-                                          setMessage(
-                                            "Cancellation requested. You can follow the decision in My profile.",
-                                          );
-                                          refresh();
-                                        })
-                                      }
+                                      onClick={() => {
+                                        setError("");
+                                        setCancellationRequest(b);
+                                      }}
                                     >
                                       Request cancellation
                                     </button>
@@ -1737,6 +1732,70 @@ export default function HotelPage() {
           booking={paymentBooking}
           onClose={() => setPaymentBooking(null)}
         />
+      )}
+      {cancellationRequest && (
+        <Dialog
+          title="Request cancellation"
+          onClose={() => {
+            if (!busy) {
+              setCancellationRequest(null);
+              setError("");
+            }
+          }}
+        >
+          <form
+            className="stack"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void action(async () => {
+                await api(
+                  `cancellations/${encodeURIComponent(cancellationRequest.booking_id)}`,
+                  "POST",
+                );
+                setCancellationRequest(null);
+                setMessage(
+                  "Cancellation requested. You can follow the decision in My profile.",
+                );
+                refresh();
+              });
+            }}
+          >
+            {error && (
+              <div className="notice error" role="alert">
+                {error}
+              </div>
+            )}
+            <p>Booking {cancellationRequest.booking_id}</p>
+            <dl className="profile-details stay-details">
+              <div>
+                <dt>Room type</dt>
+                <dd>{cancellationRequest.type_name}</dd>
+              </div>
+              <div>
+                <dt>Check-in</dt>
+                <dd>
+                  <time dateTime={cancellationRequest.check_in}>
+                    {dateLabel(cancellationRequest.check_in, true)}
+                  </time>
+                </dd>
+              </div>
+              <div>
+                <dt>Check-out</dt>
+                <dd>
+                  <time dateTime={cancellationRequest.check_out}>
+                    {dateLabel(cancellationRequest.check_out, true)}
+                  </time>
+                </dd>
+              </div>
+            </dl>
+            <p className="muted">
+              Your booking stays active while the request is reviewed.
+            </p>
+            <button className="button" disabled={busy}>
+              {busy ? "Sending request…" : "Send request"}
+            </button>
+          </form>
+        </Dialog>
       )}
       {pendingCancellation && (
         <Dialog

@@ -19,10 +19,10 @@ export type Room = {
   type_code: string;
   operational_status: "ready" | "maintenance";
 };
-export const cancellationLabels = {
-  pending: "Awaiting review",
+const cancellationLabels = {
+  pending: "Pending",
   approved: "Approved",
-  rejected: "Declined",
+  rejected: "Rejected",
   closed: "Closed — stay already started or completed",
 };
 export type Booking = {
@@ -44,6 +44,11 @@ export type Booking = {
   email?: string;
   total?: string;
 };
+export function cancellationRequestLabel(booking: Booking) {
+  return booking.cancellation_status
+    ? cancellationLabels[booking.cancellation_status]
+    : "None";
+}
 export function canRequestCancellation(booking: Booking) {
   return (
     (booking.status === "confirmed" || booking.status === "pending") &&

@@ -2,10 +2,8 @@ import { useEffect, useState, type ReactNode, type FormEvent } from "react";
 import {
   api,
   bookingStatusLabel,
-  cancellationLabels,
-  canRequestCancellation,
+  cancellationRequestLabel,
   dateLabel,
-  statuses,
   type Booking,
 } from "./types";
 
@@ -20,68 +18,6 @@ const stayDate = new Intl.DateTimeFormat("en-GB", {
   dateStyle: "medium",
   timeZone: "UTC",
 });
-const profileCancellationLabels = {
-  ...cancellationLabels,
-  pending: "Pending",
-  rejected: "Rejected",
-};
-
-function ProfileCancellation({
-  booking,
-  onRequested,
-}: {
-  booking: Booking;
-  onRequested: (bookingId: string) => void;
-}) {
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState("");
-  const status = booking.cancellation_status;
-
-  async function requestCancellation() {
-    setSubmitting(true);
-    setError("");
-    try {
-      await api(
-        `cancellations/${encodeURIComponent(booking.booking_id)}`,
-        "POST",
-      );
-      onRequested(booking.booking_id);
-    } catch (e) {
-      setError(
-        e instanceof Error ? e.message : "Could not request cancellation.",
-      );
-    } finally {
-      setSubmitting(false);
-    }
-  }
-
-  if (status) {
-    return (
-      <p className="profile-cancellation muted" role="status">
-        Cancellation request: {profileCancellationLabels[status]}
-      </p>
-    );
-  }
-  if (!canRequestCancellation(booking)) return null;
-
-  return (
-    <div className="profile-cancellation">
-      <button
-        className="text-button"
-        type="button"
-        disabled={submitting}
-        onClick={requestCancellation}
-      >
-        {submitting ? "Sending request…" : "Request cancellation"}
-      </button>
-      {error && (
-        <p className="notice error" role="alert">
-          {error}
-        </p>
-      )}
-    </div>
-  );
-}
 
 export function GuestProfile({
   email,
@@ -120,9 +56,9 @@ export function GuestProfile({
   const history = bookings?.filter(isHistoryBooking);
   const otherCancellationBookings = bookings?.filter(
     (booking) =>
+      booking.cancellation_status &&
       booking.booking_id !== upcoming?.booking_id &&
-      !isHistoryBooking(booking) &&
-      (booking.cancellation_status || canRequestCancellation(booking)),
+      !isHistoryBooking(booking),
   );
 
   useEffect(() => {
@@ -175,17 +111,6 @@ export function GuestProfile({
     } finally {
       setSaving(false);
     }
-  }
-
-  function markCancellationPending(bookingId: string) {
-    setBookings(
-      (current) =>
-        current?.map((booking) =>
-          booking.booking_id === bookingId
-            ? { ...booking, cancellation_status: "pending" }
-            : booking,
-        ) ?? null,
-    );
   }
 
   return (
@@ -306,17 +231,18 @@ export function GuestProfile({
                 </div>
               )}
               <div>
-                <dt>Status</dt>
+                <dt>Booking status</dt>
                 <dd>
-                  <span className="badge confirmed">{statuses.confirmed}</span>
+                  <span className={`badge ${upcoming.status}`}>
+                    {bookingStatusLabel(upcoming)}
+                  </span>
                 </dd>
               </div>
+              <div>
+                <dt>Cancellation request</dt>
+                <dd>{cancellationRequestLabel(upcoming)}</dd>
+              </div>
             </dl>
-            <ProfileCancellation
-              key={upcoming.booking_id}
-              booking={upcoming}
-              onRequested={markCancellationPending}
-            />
             <a
               className="text-button"
               href="#my-bookings"
@@ -364,7 +290,8 @@ export function GuestProfile({
                   <th scope="col">Room type</th>
                   <th scope="col">Check-in</th>
                   <th scope="col">Check-out</th>
-                  <th scope="col">Status</th>
+                  <th scope="col">Booking status</th>
+                  <th scope="col">Cancellation request</th>
                 </tr>
               </thead>
               <tbody>
@@ -385,11 +312,8 @@ export function GuestProfile({
                       <span className={`badge ${booking.status}`}>
                         {bookingStatusLabel(booking)}
                       </span>
-                      <ProfileCancellation
-                        booking={booking}
-                        onRequested={markCancellationPending}
-                      />
                     </td>
+                    <td>{cancellationRequestLabel(booking)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -409,13 +333,7 @@ export function GuestProfile({
                   {dateLabel(booking.check_out, true)}
                 </dt>
                 <dd>
-                  <span className={`badge ${booking.status}`}>
-                    {bookingStatusLabel(booking)}
-                  </span>
-                  <ProfileCancellation
-                    booking={booking}
-                    onRequested={markCancellationPending}
-                  />
+                  Cancellation request: {cancellationRequestLabel(booking)}
                 </dd>
               </div>
             ))}
