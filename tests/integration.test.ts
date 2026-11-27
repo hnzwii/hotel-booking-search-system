@@ -677,6 +677,57 @@ await test("reception stay lifecycle and housekeeping readiness", async () => {
   assert.ok(booking.checked_in_at && booking.checked_out_at);
   assert.equal((await guest.call("housekeeping")).status, 403);
 });
+await test("guest name parts round-trip without guessing legacy names", async () => {
+  const owner = new Browser();
+  await owner.register("Maria de la Cruz");
+  const readProfile = async () => (await owner.call("profile")).data.profile;
+  const original = await readProfile();
+  assert.equal(original.full_name, "Maria de la Cruz");
+  assert.equal(original.first_name, null);
+  assert.equal(original.last_name, null);
+
+  for (const invalid of [
+    { firstName: "", lastName: "de la Cruz" },
+    { firstName: "Maria Jose", lastName: " ".repeat(2) },
+    { firstName: "a".repeat(50), lastName: "b".repeat(50) },
+  ]) {
+    assert.equal((await owner.call("profile", "PATCH", invalid)).status, 400);
+  }
+  assert.deepEqual(await readProfile(), original);
+
+  assert.equal(
+    (
+      await owner.call("profile", "PATCH", {
+        firstName: "  Maria Jose  ",
+        lastName: " de la Cruz ",
+      })
+    ).status,
+    200,
+  );
+  const updated = await readProfile();
+  assert.equal(updated.first_name, "Maria Jose");
+  assert.equal(updated.last_name, "de la Cruz");
+  assert.equal(updated.full_name, "Maria Jose de la Cruz");
+
+  const created = await owner.call("bookings", "POST", stay(145), randomUUID());
+  assert.equal(created.status, 201);
+  const bookings = (await owner.call("bookings")).data.bookings;
+  assert.equal(bookings[0].full_name, updated.full_name);
+
+  const correctGuest = (fullName: string) =>
+    manager.call(`guests/${updated.guest_id}`, "PATCH", {
+      fullName,
+      email: updated.email,
+    });
+  assert.equal((await correctGuest(updated.full_name)).status, 200);
+  assert.equal((await readProfile()).first_name, updated.first_name);
+  assert.equal((await correctGuest("Maria J de la Cruz")).status, 200);
+  const corrected = await readProfile();
+  assert.equal(corrected.full_name, "Maria J de la Cruz");
+  assert.equal(corrected.first_name, null);
+  assert.equal(corrected.last_name, null);
+});
+
 await test("profile and forgotten-password email links", async () => {
   const browser = new Browser();
   const email = "password-test@example.test";
@@ -804,6 +855,14 @@ await test("reception reviews guest cancellation requests and only approval rele
         (b: { booking_id: string }) => b.booking_id === id,
       ).length,
       1,
+    );
+    const pending = (await owner.call("bookings")).data.bookings.find(
+      (b: { booking_id: string }) => b.booking_id === id,
+    );
+    assert.equal(pending.cancellation_status, "pending");
+    assert.equal(
+      pending.status,
+      decision === "approved" ? "pending" : "confirmed",
     );
     assert.equal(await available(), before - 1);
     assert.equal(

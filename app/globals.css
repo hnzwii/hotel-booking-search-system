@@ -440,6 +440,19 @@ td small {
   gap: 15px;
   align-items: start;
 }
+.profile-history {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+.profile-history table {
+  white-space: normal;
+}
+.profile-cancellation {
+  margin-top: 6px;
+}
+.profile-saved-name {
+  white-space: pre-wrap;
+}
 .profile-details {
   display: grid;
   gap: 12px;

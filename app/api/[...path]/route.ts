@@ -24,6 +24,7 @@ import {
   guestFields,
   hotelToday,
   HttpError,
+  profileNameFields,
   stayFields,
 } from "@/lib/server/validation";
 export const runtime = "nodejs";
@@ -188,12 +189,24 @@ async function handle(
       });
     if (path === "profile" && method === "PATCH") {
       await requireUser(["guest"]);
-      const data = guestFields.omit({ email: true }).parse(await body());
+      const data = profileNameFields.parse(await body());
       await transaction(async (db) => {
-        await db.query("UPDATE guests SET full_name=$1 WHERE guest_id=$2", [
-          data.fullName,
-          actor.guest_id,
-        ]);
+        const updated =
+          "firstName" in data
+            ? await db.query(
+                "UPDATE guests SET full_name=$1, first_name=$2, last_name=$3 WHERE guest_id=$4",
+                [
+                  `${data.firstName} ${data.lastName}`,
+                  data.firstName,
+                  data.lastName,
+                  actor.guest_id,
+                ],
+              )
+            : await db.query(
+                "UPDATE guests SET full_name=$1 WHERE guest_id=$2",
+                [data.fullName, actor.guest_id],
+              );
+        if (!updated.rowCount) throw new HttpError(404, "Guest not found");
         await audit(db, actor, "guest.profile", actor.guest_id!);
       });
       return json({ ok: true });

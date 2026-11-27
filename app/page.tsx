@@ -19,7 +19,9 @@ import { GuestProfile } from "@/components/hotel/guest-profile";
 import { PaymentDialog } from "@/components/hotel/payment-dialog";
 import {
   api,
+  bookingStatusLabel,
   cancellationLabels,
+  canRequestCancellation,
   dateLabel,
   money,
   roles,
@@ -1027,9 +1029,7 @@ export default function HotelPage() {
                           )}
                           <td>
                             <span className={`badge ${b.status}`}>
-                              {b.status === "confirmed" && b.checked_in_at
-                                ? "Checked in"
-                                : statuses[b.status]}
+                              {bookingStatusLabel(b)}
                             </span>
                           </td>
                           <td className="request-cell">
@@ -1054,8 +1054,7 @@ export default function HotelPage() {
                                     {cancellationLabels[b.cancellation_status]}
                                   </small>
                                 ) : (
-                                  ["confirmed", "pending"].includes(b.status) &&
-                                  !b.checked_in_at && (
+                                  canRequestCancellation(b) && (
                                     <button
                                       className="text-button"
                                       disabled={busy}
@@ -1440,7 +1439,10 @@ export default function HotelPage() {
               email={user.email}
               today={today}
               passwordButton={passwordButton}
-              onViewBookings={() => navigate("bookings")}
+              onViewBookings={() => {
+                setArrival("");
+                navigate("bookings");
+              }}
               onFindRoom={() => navigate("search")}
             />
           )}

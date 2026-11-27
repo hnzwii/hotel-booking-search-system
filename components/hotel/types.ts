@@ -44,6 +44,13 @@ export type Booking = {
   email?: string;
   total?: string;
 };
+export function canRequestCancellation(booking: Booking) {
+  return (
+    (booking.status === "confirmed" || booking.status === "pending") &&
+    !booking.checked_in_at &&
+    !booking.cancellation_status
+  );
+}
 export type Guest = {
   guest_id: string;
   full_name: string;
@@ -66,10 +73,11 @@ export const money = (value: string | number) =>
     currency: "KZT",
     maximumFractionDigits: 2,
   }).format(Number(value));
-export const dateLabel = (value: string) =>
+export const dateLabel = (value: string, includeYear = false) =>
   new Intl.DateTimeFormat("en-GB", {
     day: "numeric",
     month: "short",
+    year: includeYear ? "numeric" : undefined,
     timeZone: "UTC",
   }).format(new Date(value.slice(0, 10) + "T00:00:00Z"));
 export const roles = {
@@ -86,6 +94,11 @@ export const statuses: Record<string, string> = {
   cancelled: "Cancelled",
   completed: "Completed",
 };
+export function bookingStatusLabel(booking: Booking) {
+  return booking.status === "confirmed" && booking.checked_in_at
+    ? "Checked in"
+    : statuses[booking.status];
+}
 export async function api<T>(
   path: string,
   method = "GET",

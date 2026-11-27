@@ -37,6 +37,16 @@ export const guestFields = z.object({
     .max(254)
     .transform((v) => v.toLowerCase()),
 });
+const namePart = z.string().trim().min(1).max(100);
+export const profileNameFields = z.union([
+  z
+    .strictObject({ firstName: namePart, lastName: namePart })
+    .refine(
+      ({ firstName, lastName }) => firstName.length + lastName.length < 100,
+      "First and last name together must be at most 100 characters",
+    ),
+  guestFields.pick({ fullName: true }).strict(),
+]);
 export const stayFields = z.object({
   checkIn: dateValue,
   checkOut: dateValue,
