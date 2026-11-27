@@ -12,7 +12,18 @@ type Profile = {
   first_name: string | null;
   last_name: string | null;
   email: string;
+  country: string | null;
+  phone: string | null;
 };
+
+function profileDetails(profile: Profile | null) {
+  return {
+    firstName: profile?.first_name ?? "",
+    lastName: profile?.last_name ?? "",
+    country: profile?.country ?? "",
+    phone: profile?.phone ?? "",
+  };
+}
 
 const stayDate = new Intl.DateTimeFormat("en-GB", {
   dateStyle: "medium",
@@ -33,14 +44,16 @@ export function GuestProfile({
   onFindRoom: () => void;
 }) {
   const [profile, setProfile] = useState<Profile | null>(null);
-  const [firstName, setFirstName] = useState("");
-  const [lastName, setLastName] = useState("");
+  const [details, setDetails] = useState(() => profileDetails(null));
   const [bookings, setBookings] = useState<Booking[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState("");
   const contactEmail = profile?.email.trim();
+  const namesRequired = Boolean(
+    profile?.first_name || details.firstName || details.lastName,
+  );
   const upcoming = bookings
     ?.filter(
       (booking) =>
@@ -64,15 +77,14 @@ export function GuestProfile({
   useEffect(() => {
     let active = true;
     async function load() {
-      const [details, bookingResult] = await Promise.allSettled([
+      const [profileResult, bookingResult] = await Promise.allSettled([
         api<{ profile: Profile | null }>("profile"),
         api<{ bookings: Booking[] }>("bookings"),
       ]);
       if (!active) return;
-      if (details.status === "fulfilled") {
-        setProfile(details.value.profile);
-        setFirstName(details.value.profile?.first_name ?? "");
-        setLastName(details.value.profile?.last_name ?? "");
+      if (profileResult.status === "fulfilled") {
+        setProfile(profileResult.value.profile);
+        setDetails(profileDetails(profileResult.value.profile));
       } else {
         setError("Could not load your guest details.");
       }
@@ -87,24 +99,33 @@ export function GuestProfile({
     };
   }, []);
 
+  function changeDetail(field: keyof typeof details, value: string) {
+    setDetails((current) => ({ ...current, [field]: value }));
+    setSaved(false);
+  }
+
   async function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (!profile) return;
     setSaving(true);
     setSaved(false);
     setError("");
-    const first = firstName.trim();
-    const last = lastName.trim();
+    const { firstName, lastName, country, phone } = details;
+    const nameChanged =
+      firstName !== (profile.first_name ?? "") ||
+      lastName !== (profile.last_name ?? "");
     try {
-      await api("profile", "PATCH", { firstName: first, lastName: last });
-      setFirstName(first);
-      setLastName(last);
-      setProfile({
-        ...profile,
-        full_name: `${first} ${last}`,
-        first_name: first,
-        last_name: last,
-      });
+      const { profile: updated } = await api<{ profile: Profile }>(
+        "profile",
+        "PATCH",
+        {
+          ...(nameChanged ? { firstName, lastName } : {}),
+          country,
+          phone,
+        },
+      );
+      setProfile(updated);
+      setDetails(profileDetails(updated));
       setSaved(true);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not save your profile.");
@@ -160,29 +181,48 @@ export function GuestProfile({
               First name
               <input
                 autoComplete="given-name"
-                required
+                required={namesRequired}
                 maxLength={100}
-                value={firstName}
+                value={details.firstName}
                 disabled={saving}
-                onChange={(e) => {
-                  setFirstName(e.target.value);
-                  setSaved(false);
-                }}
+                onChange={(e) => changeDetail("firstName", e.target.value)}
               />
             </label>
             <label>
               Last name
               <input
                 autoComplete="family-name"
-                required
+                required={namesRequired}
                 maxLength={100}
-                value={lastName}
+                value={details.lastName}
                 disabled={saving}
-                onChange={(e) => {
-                  setLastName(e.target.value);
-                  setSaved(false);
-                }}
+                onChange={(e) => changeDetail("lastName", e.target.value)}
               />
+            </label>
+            <label>
+              Country
+              <input
+                autoComplete="country-name"
+                maxLength={100}
+                value={details.country}
+                disabled={saving}
+                onChange={(e) => changeDetail("country", e.target.value)}
+              />
+            </label>
+            <label>
+              Phone
+              <input
+                type="tel"
+                autoComplete="tel"
+                aria-describedby="profile-phone-format"
+                maxLength={40}
+                value={details.phone}
+                disabled={saving}
+                onChange={(e) => changeDetail("phone", e.target.value)}
+              />
+              <small id="profile-phone-format">
+                Use + and the country code, e.g. +7 701 123 45 67.
+              </small>
             </label>
           </>
         ) : (
@@ -191,7 +231,7 @@ export function GuestProfile({
         <div className="profile-actions">
           {profile && (
             <button disabled={saving} className="button">
-              {saving ? "Saving…" : "Save name"}
+              {saving ? "Saving…" : "Save details"}
             </button>
           )}
           {passwordButton}

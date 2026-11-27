@@ -24,7 +24,7 @@ import {
   guestFields,
   hotelToday,
   HttpError,
-  profileNameFields,
+  profileUpdateFields,
   stayFields,
 } from "@/lib/server/validation";
 export const runtime = "nodejs";
@@ -189,27 +189,33 @@ async function handle(
       });
     if (path === "profile" && method === "PATCH") {
       await requireUser(["guest"]);
-      const data = profileNameFields.parse(await body());
-      await transaction(async (db) => {
-        const updated =
-          "firstName" in data
-            ? await db.query(
-                "UPDATE guests SET full_name=$1, first_name=$2, last_name=$3 WHERE guest_id=$4",
-                [
-                  `${data.firstName} ${data.lastName}`,
-                  data.firstName,
-                  data.lastName,
-                  actor.guest_id,
-                ],
-              )
-            : await db.query(
-                "UPDATE guests SET full_name=$1 WHERE guest_id=$2",
-                [data.fullName, actor.guest_id],
-              );
+      const data = profileUpdateFields.parse(await body());
+      const names = "firstName" in data ? data : null;
+      const legacyName = "fullName" in data ? data.fullName : null;
+      const profile = await transaction(async (db) => {
+        const updated = await db.query(
+          `UPDATE guests SET full_name=COALESCE($1, full_name),
+             first_name=COALESCE($2, first_name), last_name=COALESCE($3, last_name),
+             country=CASE WHEN $4::boolean THEN $5 ELSE country END,
+             phone=CASE WHEN $6::boolean THEN $7 ELSE phone END
+           WHERE guest_id=$8
+           RETURNING full_name, first_name, last_name, email, country, phone`,
+          [
+            names ? `${names.firstName} ${names.lastName}` : legacyName,
+            names?.firstName ?? null,
+            names?.lastName ?? null,
+            data.country !== undefined,
+            data.country ?? null,
+            data.phone !== undefined,
+            data.phone ?? null,
+            actor.guest_id,
+          ],
+        );
         if (!updated.rowCount) throw new HttpError(404, "Guest not found");
         await audit(db, actor, "guest.profile", actor.guest_id!);
+        return updated.rows[0];
       });
-      return json({ ok: true });
+      return json({ ok: true, profile });
     }
     if (path === "cancellations" && method === "GET") {
       await requireUser(["reception"]);
@@ -418,7 +424,7 @@ async function handle(
       return json({
         guests: (
           await pool.query(
-            `SELECT g.*,EXISTS(SELECT 1 FROM correction_permissions p WHERE p.guest_id=g.guest_id AND p.expires_at>now()) AS correction_allowed FROM guests g ORDER BY g.full_name`,
+            `SELECT g.guest_id,g.full_name,g.email,g.created_at,g.first_name,g.last_name,EXISTS(SELECT 1 FROM correction_permissions p WHERE p.guest_id=g.guest_id AND p.expires_at>now()) AS correction_allowed FROM guests g ORDER BY g.full_name`,
           )
         ).rows,
       });

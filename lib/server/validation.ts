@@ -38,14 +38,46 @@ export const guestFields = z.object({
     .transform((v) => v.toLowerCase()),
 });
 const namePart = z.string().trim().min(1).max(100);
-export const profileNameFields = z.union([
+const profileContactFields = {
+  country: z
+    .string()
+    .trim()
+    .max(100)
+    .transform((value) => value || null)
+    .nullish(),
+  phone: z
+    .string()
+    .trim()
+    .max(40)
+    .transform((value) => value || null)
+    .nullish()
+    .refine((value) => {
+      if (value == null) return true;
+      const digits = value.replace(/\D/g, "").length;
+      return (
+        digits >= 7 &&
+        digits <= 15 &&
+        /^\+[1-9](?:\d|\(\d+\)|[ .-]+(?=[\d(]))*$/.test(value)
+      );
+    }, "Enter an international phone number starting with +"),
+};
+export const profileUpdateFields = z.union([
   z
-    .strictObject({ firstName: namePart, lastName: namePart })
+    .strictObject({
+      firstName: namePart,
+      lastName: namePart,
+      ...profileContactFields,
+    })
     .refine(
       ({ firstName, lastName }) => firstName.length + lastName.length < 100,
       "First and last name together must be at most 100 characters",
     ),
-  guestFields.pick({ fullName: true }).strict(),
+  guestFields.pick({ fullName: true }).extend(profileContactFields).strict(),
+  z
+    .strictObject(profileContactFields)
+    .refine(
+      ({ country, phone }) => country !== undefined || phone !== undefined,
+    ),
 ]);
 export const stayFields = z.object({
   checkIn: dateValue,

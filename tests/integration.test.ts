@@ -728,6 +728,73 @@ await test("guest name parts round-trip without guessing legacy names", async ()
   assert.equal(corrected.last_name, null);
 });
 
+await test("optional guest country and phone can be saved and cleared", async () => {
+  const owner = new Browser();
+  await owner.register("Legacy Contact Guest");
+  const profile = async () => (await owner.call("profile")).data.profile;
+  const patch = (details: unknown) => owner.call("profile", "PATCH", details);
+  const original = await profile();
+  assert.equal(original.country, null);
+  assert.equal(original.phone, null);
+
+  const phone = "+7 (701) 123-45-67";
+  assert.equal(
+    (await patch({ country: "  Kazakhstan  ", phone: ` ${phone} ` })).status,
+    200,
+  );
+  const saved = await profile();
+  assert.equal(saved.country, "Kazakhstan");
+  assert.equal(saved.phone, phone);
+  assert.equal(saved.full_name, original.full_name);
+  assert.equal(saved.first_name, null);
+
+  for (const invalid of [
+    "+701",
+    "+7 (701 123-45-67",
+    "+7 701 CALL",
+    "87011234567",
+    "+1234567890123456",
+  ]) {
+    assert.equal(
+      (await patch({ phone: invalid, country: "Other country" })).status,
+      400,
+    );
+  }
+  assert.deepEqual(await profile(), saved);
+
+  assert.equal((await patch({ country: "France" })).status, 200);
+  assert.equal((await profile()).phone, phone);
+  const staffGuest = (await manager.call("guests")).data.guests.find(
+    (entry: { guest_id: string }) => entry.guest_id === saved.guest_id,
+  );
+  assert.ok(staffGuest);
+  assert.equal(Object.hasOwn(staffGuest, "country"), false);
+  assert.equal(Object.hasOwn(staffGuest, "phone"), false);
+
+  assert.equal((await patch({ country: "", phone: "  " })).status, 200);
+  const cleared = await profile();
+  assert.equal(cleared.country, null);
+  assert.equal(cleared.phone, null);
+
+  assert.equal(
+    (
+      await patch({
+        firstName: "Contact",
+        lastName: "Guest",
+        country: null,
+        phone: "",
+      })
+    ).status,
+    200,
+  );
+  const renamed = await profile();
+  assert.equal(renamed.first_name, "Contact");
+  assert.equal(renamed.last_name, "Guest");
+  assert.equal(renamed.full_name, "Contact Guest");
+  assert.equal(renamed.country, null);
+  assert.equal(renamed.phone, null);
+});
+
 await test("profile and forgotten-password email links", async () => {
   const browser = new Browser();
   const email = "password-test@example.test";
