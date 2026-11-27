@@ -1,10 +1,29 @@
 import { useEffect, useState, type ReactNode, type FormEvent } from "react";
-import { api, cancellationLabels, statuses, type Booking } from "./types";
+import {
+  api,
+  bookingStatusLabel,
+  cancellationRequestLabel,
+  dateLabel,
+  type Booking,
+} from "./types";
 
 type Profile = {
   full_name: string;
+  first_name: string | null;
+  last_name: string | null;
   email: string;
+  country: string | null;
+  phone: string | null;
 };
+
+function profileDetails(profile: Profile | null) {
+  return {
+    firstName: profile?.first_name ?? "",
+    lastName: profile?.last_name ?? "",
+    country: profile?.country ?? "",
+    phone: profile?.phone ?? "",
+  };
+}
 
 const stayDate = new Intl.DateTimeFormat("en-GB", {
   dateStyle: "medium",
@@ -25,13 +44,16 @@ export function GuestProfile({
   onFindRoom: () => void;
 }) {
   const [profile, setProfile] = useState<Profile | null>(null);
-  const [fullName, setFullName] = useState("");
+  const [details, setDetails] = useState(() => profileDetails(null));
   const [bookings, setBookings] = useState<Booking[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState("");
   const contactEmail = profile?.email.trim();
+  const namesRequired = Boolean(
+    profile?.first_name || details.firstName || details.lastName,
+  );
   const upcoming = bookings
     ?.filter(
       (booking) =>
@@ -40,22 +62,35 @@ export function GuestProfile({
         !booking.checked_in_at,
     )
     .sort((a, b) => a.check_in.localeCompare(b.check_in))[0];
+  const isHistoryBooking = (booking: Booking) =>
+    booking.status === "completed" ||
+    booking.status === "cancelled" ||
+    booking.check_out < today;
+  const history = bookings?.filter(isHistoryBooking);
+  const otherCancellationBookings = bookings?.filter(
+    (booking) =>
+      booking.cancellation_status &&
+      booking.booking_id !== upcoming?.booking_id &&
+      !isHistoryBooking(booking),
+  );
 
   useEffect(() => {
     let active = true;
     async function load() {
-      const [details, history] = await Promise.allSettled([
+      const [profileResult, bookingResult] = await Promise.allSettled([
         api<{ profile: Profile | null }>("profile"),
         api<{ bookings: Booking[] }>("bookings"),
       ]);
       if (!active) return;
-      if (details.status === "fulfilled") {
-        setProfile(details.value.profile);
-        setFullName(details.value.profile?.full_name.trim() ?? "");
+      if (profileResult.status === "fulfilled") {
+        setProfile(profileResult.value.profile);
+        setDetails(profileDetails(profileResult.value.profile));
       } else {
         setError("Could not load your guest details.");
       }
-      if (history.status === "fulfilled") setBookings(history.value.bookings);
+      if (bookingResult.status === "fulfilled") {
+        setBookings(bookingResult.value.bookings);
+      }
       setLoading(false);
     }
     void load();
@@ -64,29 +99,39 @@ export function GuestProfile({
     };
   }, []);
 
+  function changeDetail(field: keyof typeof details, value: string) {
+    setDetails((current) => ({ ...current, [field]: value }));
+    setSaved(false);
+  }
+
   async function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (!profile) return;
     setSaving(true);
     setSaved(false);
     setError("");
-    const name = fullName.trim();
+    const { firstName, lastName, country, phone } = details;
+    const nameChanged =
+      firstName !== (profile.first_name ?? "") ||
+      lastName !== (profile.last_name ?? "");
     try {
-      await api("profile", "PATCH", { fullName: name });
-      setFullName(name);
+      const { profile: updated } = await api<{ profile: Profile }>(
+        "profile",
+        "PATCH",
+        {
+          ...(nameChanged ? { firstName, lastName } : {}),
+          country,
+          phone,
+        },
+      );
+      setProfile(updated);
+      setDetails(profileDetails(updated));
       setSaved(true);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not save your profile.");
     } finally {
       setSaving(false);
     }
-  }
-
-  if (loading) {
-    return (
-      <p role="status" className="muted">
-        Loading profile…
-      </p>
-    );
   }
 
   return (
@@ -119,30 +164,74 @@ export function GuestProfile({
                 <dd>{contactEmail}</dd>
               </div>
             )}
+          {profile && profile.first_name == null && (
+            <div>
+              <dt>Saved name</dt>
+              <dd className="profile-saved-name">{profile.full_name}</dd>
+            </div>
+          )}
         </dl>
-        {profile ? (
-          <label>
-            Full name
-            <input
-              required
-              minLength={2}
-              maxLength={100}
-              value={fullName}
-              disabled={saving}
-              placeholder="Not provided"
-              onChange={(e) => {
-                setFullName(e.target.value);
-                setSaved(false);
-              }}
-            />
-          </label>
+        {loading ? (
+          <p role="status" className="muted">
+            Loading profile…
+          </p>
+        ) : profile ? (
+          <>
+            <label>
+              First name
+              <input
+                autoComplete="given-name"
+                required={namesRequired}
+                maxLength={100}
+                value={details.firstName}
+                disabled={saving}
+                onChange={(e) => changeDetail("firstName", e.target.value)}
+              />
+            </label>
+            <label>
+              Last name
+              <input
+                autoComplete="family-name"
+                required={namesRequired}
+                maxLength={100}
+                value={details.lastName}
+                disabled={saving}
+                onChange={(e) => changeDetail("lastName", e.target.value)}
+              />
+            </label>
+            <label>
+              Country
+              <input
+                autoComplete="country-name"
+                maxLength={100}
+                value={details.country}
+                disabled={saving}
+                onChange={(e) => changeDetail("country", e.target.value)}
+              />
+            </label>
+            <label>
+              Phone
+              <input
+                type="tel"
+                autoComplete="tel"
+                aria-describedby="profile-phone-format"
+                maxLength={40}
+                value={details.phone}
+                disabled={saving}
+                onChange={(e) => changeDetail("phone", e.target.value)}
+              />
+              <small id="profile-phone-format">
+                Use + and the country code, e.g. +7 701 123 45 67.
+              </small>
+            </label>
+          </>
         ) : (
           !error && <p className="muted">Guest details are unavailable.</p>
         )}
         <div className="profile-actions">
           {profile && (
             <button disabled={saving} className="button">
-              {saving ? "Saving…" : "Save name"}
+              {saving ? "Saving…" : "Save details"}
             </button>
           )}
           {passwordButton}
@@ -150,7 +239,9 @@ export function GuestProfile({
       </form>
       <section className="panel">
         <h2>Upcoming stay</h2>
-        {bookings === null ? (
+        {loading ? (
+          <p className="muted">Loading your bookings…</p>
+        ) : bookings === null ? (
           <p className="muted">Could not load your bookings.</p>
         ) : upcoming ? (
           <>
@@ -180,10 +271,16 @@ export function GuestProfile({
                 </div>
               )}
               <div>
-                <dt>Status</dt>
+                <dt>Booking status</dt>
                 <dd>
-                  <span className="badge confirmed">{statuses.confirmed}</span>
+                  <span className={`badge ${upcoming.status}`}>
+                    {bookingStatusLabel(upcoming)}
+                  </span>
                 </dd>
+              </div>
+              <div>
+                <dt>Cancellation request</dt>
+                <dd>{cancellationRequestLabel(upcoming)}</dd>
               </div>
             </dl>
             <a
@@ -210,22 +307,76 @@ export function GuestProfile({
           </>
         )}
       </section>
-      {bookings?.some((b) => b.cancellation_status) && (
-        <section className="panel">
+      <section
+        className="panel profile-history"
+        aria-labelledby="booking-history"
+      >
+        <h2 id="booking-history">Booking history</h2>
+        {loading ? (
+          <p role="status" className="muted">
+            Loading booking history…
+          </p>
+        ) : !history ? (
+          <p role="alert" className="muted">
+            Could not load your booking history.
+          </p>
+        ) : history.length === 0 ? (
+          <p className="muted">No past or cancelled bookings.</p>
+        ) : (
+          <div className="table-wrap">
+            <table aria-labelledby="booking-history">
+              <thead>
+                <tr>
+                  <th scope="col">Room type</th>
+                  <th scope="col">Check-in</th>
+                  <th scope="col">Check-out</th>
+                  <th scope="col">Booking status</th>
+                  <th scope="col">Cancellation request</th>
+                </tr>
+              </thead>
+              <tbody>
+                {history.map((booking) => (
+                  <tr key={booking.booking_id}>
+                    <td>{booking.type_name}</td>
+                    <td>
+                      <time dateTime={booking.check_in}>
+                        {dateLabel(booking.check_in, true)}
+                      </time>
+                    </td>
+                    <td>
+                      <time dateTime={booking.check_out}>
+                        {dateLabel(booking.check_out, true)}
+                      </time>
+                    </td>
+                    <td>
+                      <span className={`badge ${booking.status}`}>
+                        {bookingStatusLabel(booking)}
+                      </span>
+                    </td>
+                    <td>{cancellationRequestLabel(booking)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+      {otherCancellationBookings && otherCancellationBookings.length > 0 && (
+        <section className="panel profile-history">
           <h2>Cancellation requests</h2>
           <dl className="profile-details">
-            {bookings.map(
-              (b) =>
-                b.cancellation_status && (
-                  <div key={b.booking_id}>
-                    <dt>
-                      {b.booking_id} · Room {b.room_number} · {b.check_in} –{" "}
-                      {b.check_out}
-                    </dt>
-                    <dd>{cancellationLabels[b.cancellation_status]}</dd>
-                  </div>
-                ),
-            )}
+            {otherCancellationBookings.map((booking) => (
+              <div key={booking.booking_id}>
+                <dt>
+                  {booking.booking_id} · Room {booking.room_number} ·{" "}
+                  {dateLabel(booking.check_in, true)} –{" "}
+                  {dateLabel(booking.check_out, true)}
+                </dt>
+                <dd>
+                  Cancellation request: {cancellationRequestLabel(booking)}
+                </dd>
+              </div>
+            ))}
           </dl>
         </section>
       )}

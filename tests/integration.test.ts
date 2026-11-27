@@ -677,6 +677,124 @@ await test("reception stay lifecycle and housekeeping readiness", async () => {
   assert.ok(booking.checked_in_at && booking.checked_out_at);
   assert.equal((await guest.call("housekeeping")).status, 403);
 });
+await test("guest name parts round-trip without guessing legacy names", async () => {
+  const owner = new Browser();
+  await owner.register("Maria de la Cruz");
+  const readProfile = async () => (await owner.call("profile")).data.profile;
+  const original = await readProfile();
+  assert.equal(original.full_name, "Maria de la Cruz");
+  assert.equal(original.first_name, null);
+  assert.equal(original.last_name, null);
+
+  for (const invalid of [
+    { firstName: "", lastName: "de la Cruz" },
+    { firstName: "Maria Jose", lastName: " ".repeat(2) },
+    { firstName: "a".repeat(50), lastName: "b".repeat(50) },
+  ]) {
+    assert.equal((await owner.call("profile", "PATCH", invalid)).status, 400);
+  }
+  assert.deepEqual(await readProfile(), original);
+
+  assert.equal(
+    (
+      await owner.call("profile", "PATCH", {
+        firstName: "  Maria Jose  ",
+        lastName: " de la Cruz ",
+      })
+    ).status,
+    200,
+  );
+  const updated = await readProfile();
+  assert.equal(updated.first_name, "Maria Jose");
+  assert.equal(updated.last_name, "de la Cruz");
+  assert.equal(updated.full_name, "Maria Jose de la Cruz");
+
+  const created = await owner.call("bookings", "POST", stay(145), randomUUID());
+  assert.equal(created.status, 201);
+  const bookings = (await owner.call("bookings")).data.bookings;
+  assert.equal(bookings[0].full_name, updated.full_name);
+
+  const correctGuest = (fullName: string) =>
+    manager.call(`guests/${updated.guest_id}`, "PATCH", {
+      fullName,
+      email: updated.email,
+    });
+  assert.equal((await correctGuest(updated.full_name)).status, 200);
+  assert.equal((await readProfile()).first_name, updated.first_name);
+  assert.equal((await correctGuest("Maria J de la Cruz")).status, 200);
+  const corrected = await readProfile();
+  assert.equal(corrected.full_name, "Maria J de la Cruz");
+  assert.equal(corrected.first_name, null);
+  assert.equal(corrected.last_name, null);
+});
+
+await test("optional guest country and phone can be saved and cleared", async () => {
+  const owner = new Browser();
+  await owner.register("Legacy Contact Guest");
+  const profile = async () => (await owner.call("profile")).data.profile;
+  const patch = (details: unknown) => owner.call("profile", "PATCH", details);
+  const original = await profile();
+  assert.equal(original.country, null);
+  assert.equal(original.phone, null);
+
+  const phone = "+7 (701) 123-45-67";
+  assert.equal(
+    (await patch({ country: "  Kazakhstan  ", phone: ` ${phone} ` })).status,
+    200,
+  );
+  const saved = await profile();
+  assert.equal(saved.country, "Kazakhstan");
+  assert.equal(saved.phone, phone);
+  assert.equal(saved.full_name, original.full_name);
+  assert.equal(saved.first_name, null);
+
+  for (const invalid of [
+    "+701",
+    "+7 (701 123-45-67",
+    "+7 701 CALL",
+    "87011234567",
+    "+1234567890123456",
+  ]) {
+    assert.equal(
+      (await patch({ phone: invalid, country: "Other country" })).status,
+      400,
+    );
+  }
+  assert.deepEqual(await profile(), saved);
+
+  assert.equal((await patch({ country: "France" })).status, 200);
+  assert.equal((await profile()).phone, phone);
+  const staffGuest = (await manager.call("guests")).data.guests.find(
+    (entry: { guest_id: string }) => entry.guest_id === saved.guest_id,
+  );
+  assert.ok(staffGuest);
+  assert.equal(Object.hasOwn(staffGuest, "country"), false);
+  assert.equal(Object.hasOwn(staffGuest, "phone"), false);
+
+  assert.equal((await patch({ country: "", phone: "  " })).status, 200);
+  const cleared = await profile();
+  assert.equal(cleared.country, null);
+  assert.equal(cleared.phone, null);
+
+  assert.equal(
+    (
+      await patch({
+        firstName: "Contact",
+        lastName: "Guest",
+        country: null,
+        phone: "",
+      })
+    ).status,
+    200,
+  );
+  const renamed = await profile();
+  assert.equal(renamed.first_name, "Contact");
+  assert.equal(renamed.last_name, "Guest");
+  assert.equal(renamed.full_name, "Contact Guest");
+  assert.equal(renamed.country, null);
+  assert.equal(renamed.phone, null);
+});
+
 await test("profile and forgotten-password email links", async () => {
   const browser = new Browser();
   const email = "password-test@example.test";
@@ -804,6 +922,14 @@ await test("reception reviews guest cancellation requests and only approval rele
         (b: { booking_id: string }) => b.booking_id === id,
       ).length,
       1,
+    );
+    const pending = (await owner.call("bookings")).data.bookings.find(
+      (b: { booking_id: string }) => b.booking_id === id,
+    );
+    assert.equal(pending.cancellation_status, "pending");
+    assert.equal(
+      pending.status,
+      decision === "approved" ? "pending" : "confirmed",
     );
     assert.equal(await available(), before - 1);
     assert.equal(
