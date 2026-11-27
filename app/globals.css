@@ -256,6 +256,26 @@ input:disabled {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 15px;
 }
+.finance-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 15px;
+}
+.finance-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-height: 132px;
+}
+.finance-metric strong {
+  font-size: 22px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.finance-note {
+  margin-top: 18px;
+  background: #fafafa;
+}
 .room-card,
 .panel {
   border: 1px solid #ddd;
@@ -571,6 +591,9 @@ dialog::backdrop {
   .profile-grid {
     grid-template-columns: 1fr;
   }
+  .finance-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
   .date-chip {
     display: none;
   }
@@ -600,6 +623,9 @@ dialog::backdrop {
 @media (max-width: 440px) {
   .sidebar {
     padding: 16px 14px 0;
+  }
+  .finance-grid {
+    grid-template-columns: 1fr;
   }
   .topbar {
     padding: 10px 14px;

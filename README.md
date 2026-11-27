@@ -72,7 +72,7 @@ Guest contact email and account sign-in email are separate. Editing a contact do
 1. Search for rooms using future dates and a guest count.
 2. Sign in as a guest, select a room type and confirm. Open **My bookings** to see the assigned room, price and status.
 3. Sign in as reception. Filter **Bookings** by arrival date, then create a booking for a new or existing guest.
-4. Sign in as manager. Change a room type rate: the agreed rate of an existing booking stays unchanged. Edit a booking to change its dates, move it to another room of the same type, or cancel it.
+4. Sign in as manager. Review the financial dashboard's room-category performance, recent payments and 12-month booking/payment summary. The dashboard also shows occupancy, booking value and today's arrivals/departures. Then change a room type rate: the agreed rate of an existing booking stays unchanged. Edit a booking to change its dates, move it to another room of the same type, or cancel it.
 5. Sign in as housekeeping. The booking list excludes contact and financial details.
 6. A manager authorizes corrections for a guest. The data steward updates that contact, and the change appears in the audit log.
 
