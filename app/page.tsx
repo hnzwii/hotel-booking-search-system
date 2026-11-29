@@ -84,29 +84,20 @@ type DetailedRoom = RoomType & RoomDetails;
 
 function RoomGallery({ room }: { room: DetailedRoom }) {
   const [index, setIndex] = useState(0);
-  const photos = room.photos?.length ? room.photos : ["/placeholder.jpg"];
-  const current = index % photos.length;
+  const photos = room.photos?.length ? room.photos : [];
+  const current = index % Math.max(photos.length, 1);
+  if (!photos.length) return <div className="room-photo-empty"><BedDouble size={40} /><span>Room photos unavailable</span></div>;
   return (
-    <div style={{ position: "relative", width: "100%" }}>
+    <div className="room-gallery">
       <img
         src={photos[current]}
         alt={`${room.type_name} — photo ${current + 1}`}
-        style={{
-          width: "100%",
-          height: 220,
-          objectFit: "cover",
-          display: "block",
-          borderRadius: 10,
-        }}
+        className="room-photo"
+        loading="lazy"
       />
       {photos.length > 1 && (
         <div
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            padding: "8px 0",
-          }}
+          className="gallery-controls"
         >
           <button
             type="button"
@@ -151,32 +142,22 @@ function RoomFacts({
     ? (room.amenities ?? [])
     : (room.amenities ?? []).slice(0, 4);
   return (
-    <div style={{ display: "grid", gap: 10, margin: "12px 0" }}>
-      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+    <div className="room-facts">
+      <div className="room-fact-row">
         {facts.map((fact, i) => (
           <span
             key={i}
-            style={{
-              border: "1px solid #cbd5e1",
-              borderRadius: 6,
-              padding: "4px 8px",
-              fontSize: 13,
-            }}
+            className="room-fact"
           >
             {fact}
           </span>
         ))}
       </div>
-      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+      <div className="room-fact-row">
         {amenities.map((item) => (
           <span
             key={item}
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 4,
-              fontSize: 13,
-            }}
+            className="room-amenity"
           >
             <Check size={14} />
             {item}
@@ -613,10 +594,11 @@ export default function HotelPage() {
     </button>
   );
   return (
-    <div className="app-shell">
+    <div className={`app-shell ${staff ? "staff-shell" : "guest-shell"}`}>
       <aside className="sidebar">
         <a className="brand" href="/">
-          Hotel Booking System
+          <BedDouble size={28} aria-hidden="true" />
+          <span>Hotel Booking System<small>Comfort in every stay</small></span>
         </a>
         <nav aria-label="Main navigation">
           {nav
@@ -625,6 +607,7 @@ export default function HotelPage() {
               <button
                 key={n.id}
                 className={tab === n.id ? "nav-item active" : "nav-item"}
+                aria-current={tab === n.id ? "page" : undefined}
                 onClick={() => navigate(n.id)}
               >
                 <n.icon size={19} />
@@ -677,7 +660,7 @@ export default function HotelPage() {
         <main>
           <div className="page-heading">
             <div>
-              <h1>{titles[tab]}</h1>
+              <h1>{tab === "bookings" && !staff ? "My bookings" : titles[tab]}</h1>
               {tab !== "profile" && <p className="muted">{subtitles[tab]}</p>}
             </div>
             {tab !== "profile" && (
@@ -707,6 +690,16 @@ export default function HotelPage() {
           )}
           {tab === "search" && (
             <>
+              {!staff && (
+                <section className="stay-hero">
+                  <div>
+                    <span className="stay-eyebrow">YOUR NEXT STAY</span>
+                    <h2>Find your perfect stay.</h2>
+                    <p>Discover a comfortable room for your next visit.</p>
+                  </div>
+                  <BedDouble size={64} aria-hidden="true" />
+                </section>
+              )}
               <form
                 className="search-bar"
                 aria-label="Room search"
@@ -890,7 +883,7 @@ export default function HotelPage() {
                               setSpecial("");
                             }}
                           >
-                            Select <ArrowRight size={15} />
+                            Book room <ArrowRight size={15} />
                           </button>
                         </div>
                       </div>
@@ -1017,7 +1010,7 @@ export default function HotelPage() {
                   </p>
                 </div>
               ) : (
-                <div className="table-wrap">
+                <div className="table-wrap booking-table">
                   <table>
                     <thead>
                       <tr>
@@ -1082,7 +1075,7 @@ export default function HotelPage() {
                                     disabled={busy}
                                     onClick={() => setPaymentBooking(b)}
                                   >
-                                    Pay
+                                    Pay now
                                   </button>
                                 )}
                               {user?.role === "guest" &&
