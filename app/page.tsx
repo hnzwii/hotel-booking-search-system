@@ -1009,6 +1009,27 @@ export default function HotelPage() {
                       : "Your bookings will appear here."}
                   </p>
                 </div>
+              ) : !staff && !!user ? (
+                <div className="guest-booking-grid">
+                  {bookings.map((b) => (
+                    <article className="guest-booking-card panel" key={b.booking_id}>
+                      <div className="booking-card-head"><h3>{b.type_name || "Stay"}</h3><span className={`badge ${b.status}`}>{bookingStatusLabel(b)}</span></div>
+                      <small className="booking-id">Booking {b.booking_id}</small>
+                      {b.room_number && isCurrentStay(b, today) && <p>Room № {b.room_number}</p>}
+                      <dl className="profile-details stay-details">
+                        <div><dt>Check-in</dt><dd>{dateLabel(b.check_in, true)}</dd></div>
+                        <div><dt>Check-out</dt><dd>{dateLabel(b.check_out, true)}</dd></div>
+                        <div><dt>Guest</dt><dd>{b.full_name}<small>{b.email}</small></dd></div>
+                        <div><dt>Total</dt><dd>{money(b.total || 0)}<small>{money(b.booked_rate)} / night</small></dd></div>
+                      </dl>
+                      <p className="booking-id">Special request: {b.special_request || "—"}</p>
+                      <div className="profile-actions booking-card-actions">
+                        {b.status === "pending" && <button className="button" disabled={busy} onClick={() => setPaymentBooking(b)}>Pay</button>}
+                        {b.cancellation_status ? <small>Cancellation request: {cancellationRequestLabel(b)}</small> : canRequestCancellation(b) && <button className="button secondary" disabled={busy} onClick={() => { setError(""); setCancellationRequest(b); }}>Request cancellation</button>}
+                      </div>
+                    </article>
+                  ))}
+                </div>
               ) : (
                 <div className="table-wrap booking-table">
                   <table>
@@ -1470,7 +1491,8 @@ export default function HotelPage() {
             />
           )}
           {tab === "profile" && user && user.role !== "guest" && (
-            <section className="panel profile-form">
+            <section className="panel profile-form staff-profile">
+              <div className="profile-banner"><span className="profile-avatar"><UserRound size={28} /></span><div><h2>{roles[user.role]}</h2><p>Staff account</p></div></div>
               <dl className="profile-details">
                 <div>
                   <dt>Account email</dt>
@@ -1482,6 +1504,8 @@ export default function HotelPage() {
                 </div>
               </dl>
               <div className="profile-actions">{passwordButton}</div>
+              <h3>Work shortcuts</h3>
+              <div className="profile-shortcuts">{nav.filter((n) => n.show && n.id !== "profile").map((n) => <button key={n.id} type="button" className="button secondary" onClick={() => navigate(n.id)}><n.icon size={18} />{n.label}<ChevronRight size={16} /></button>)}</div>
             </section>
           )}
           <footer>BIS project · Hotel Booking System</footer>
