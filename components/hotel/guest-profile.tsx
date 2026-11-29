@@ -163,6 +163,7 @@ export function GuestProfile({
 
   return (
     <div className="profile-grid">
+      <section className="profile-banner guest-profile-banner"><span className="profile-avatar" aria-hidden="true">{(profile?.full_name || email).trim().slice(0, 1).toUpperCase()}</span><div><h2>{profile?.full_name || "Your guest account"}</h2><p>Manage your details and stays</p></div></section>
       <form className="panel" onSubmit={save}>
         <h2>Personal details</h2>
         {error && (
