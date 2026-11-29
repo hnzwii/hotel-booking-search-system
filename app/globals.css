@@ -741,3 +741,23 @@ dialog::backdrop { background: #18291f80; }
 .room-card .room-footer { margin-top:auto; }
 .booking-table td:last-child button { margin:4px; }
 @media(max-width:600px) { .stay-hero > svg { display:none; } .room-photo { height:200px; } }
+
+.profile-banner {display:flex;align-items:center;gap:16px;padding:22px;background:#344e41;color:white;border-radius:16px;overflow-wrap:anywhere;}
+.profile-banner h2,.profile-banner p {color:white;}
+.guest-profile-banner {grid-column:1/-1;}
+.profile-avatar {display:grid;place-items:center;flex-shrink:0;width:56px;height:56px;border-radius:50%;background:#e8e2d8;color:#344e41;font-size:24px;font-weight:700;}
+.profile-shortcuts {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:12px;}
+.profile-shortcuts .button {justify-content:flex-start;white-space:normal;}
+.profile-shortcuts .button svg:last-child {margin-left:auto;}
+.guest-booking-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;}
+.guest-booking-card {min-width:0;display:flex;flex-direction:column;gap:12px;}
+.booking-card-head {display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;}
+.booking-id {overflow-wrap:anywhere;}
+.guest-booking-card dd small {display:block;font-weight:400;}
+.booking-card-actions {margin-top:auto;padding-top:14px;border-top:1px solid #e1e5dc;}
+.booking-card-actions .button {white-space:normal;}
+dialog .dialog-head {padding-bottom:14px;border-bottom:1px solid #e1e5dc;}
+dialog .booking-summary {overflow-wrap:anywhere;}
+dialog .stack img[alt="Demo QR"] {display:block;margin:14px auto;max-width:100%;height:auto;padding:12px;background:white;border:1px solid #e1e5dc;border-radius:12px;}
+dialog .demo-card {background:#f9f8f5;padding:16px;}
+@media(max-width:760px){.guest-booking-grid{grid-template-columns:1fr;}.profile-banner{padding:16px;}.booking-card-actions .button{flex:1 1 auto;}}
