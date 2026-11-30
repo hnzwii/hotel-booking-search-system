@@ -849,6 +849,9 @@ export default function HotelPage() {
                         <div className="room-footer">
                           <span className="availability">
                             {type.available} available
+                            {type.room_numbers?.length
+                              ? ` · ${type.room_numbers.length === 1 ? "Room" : "Rooms"} ${type.room_numbers.join(", ")}`
+                              : ""}
                           </span>
                           <button
                             className="button small"
@@ -1022,6 +1025,9 @@ export default function HotelPage() {
                             {dateLabel(b.check_in)} — {dateLabel(b.check_out)}
                             <small>
                               {b.check_in.slice(0, 4)} · {b.type_name || "Stay"}
+                              {b.guests
+                                ? ` · ${b.guests} ${b.guests === 1 ? "guest" : "guests"}`
+                                : ""}
                             </small>
                           </td>
                           {user?.role !== "housekeeping" && (
@@ -1243,7 +1249,7 @@ export default function HotelPage() {
                       <input
                         name="rate"
                         type="number"
-                        min="0"
+                        min="0.01"
                         max="99999999.99"
                         step="0.01"
                         defaultValue={t.base_rate}
