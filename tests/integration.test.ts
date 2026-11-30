@@ -1095,5 +1095,95 @@ await test("reception reviews guest cancellation requests and only approval rele
     );
   }
 });
+await test("guest bookings are newest first and demo confirmation is atomic and idempotent", async () => {
+  const future = await guest.call("bookings", "POST", stay(180), randomUUID());
+  const arriving = await guest.call("bookings", "POST", stay(0), randomUUID());
+  assert.equal(future.status, 201);
+  assert.equal(arriving.status, 201);
+  const id = arriving.data.booking.booking_id;
+  const readFirst = async () => (await guest.call("bookings")).data.bookings[0];
+  assert.equal((await readFirst()).booking_id, id);
+  assert.equal((await readFirst()).status, "pending");
+
+  const card = await guest.call("payments", "POST", {
+    bookingId: id,
+    method: "card",
+  });
+  assert.equal(card.status, 201);
+  const paymentId = card.data.payment.payment_id;
+  const list = await guest.call("payments?bookingId=" + id);
+  assert.equal(list.data.demoConfirmation, true);
+  for (const method of ["kaspi_qr", "card", "kaspi_qr"]) {
+    const switched = await guest.call("payments", "POST", {
+      bookingId: id,
+      method,
+      changeMethod: true,
+    });
+    assert.equal(switched.status, 200);
+    assert.equal(switched.data.payment.payment_id, paymentId);
+    assert.equal(switched.data.payment.method, method);
+    assert.equal(switched.data.payment.amount, card.data.payment.amount);
+  }
+  assert.equal((await readFirst()).status, "pending");
+  const endpoint = `payments/${paymentId}/demo-confirm`;
+  const confirmation = { method: "kaspi_qr", amount: 1 };
+  const stranger = new Browser();
+  await stranger.register("Payment Stranger");
+  assert.equal(
+    (await stranger.call(endpoint, "POST", confirmation)).status,
+    404,
+  );
+  assert.equal(
+    (await reception.call(endpoint, "POST", confirmation)).status,
+    403,
+  );
+  assert.equal(
+    (await guest.call(endpoint, "POST", { method: "card" })).status,
+    409,
+  );
+
+  await pool.query("UPDATE payments SET amount=1 WHERE payment_id=$1", [
+    paymentId,
+  ]);
+  assert.equal((await guest.call(endpoint, "POST", confirmation)).status, 409);
+  assert.equal((await readFirst()).status, "pending");
+  assert.equal(
+    (await guest.call("payments/" + paymentId)).data.payment.status,
+    "pending",
+  );
+  await pool.query("UPDATE payments SET amount=$2 WHERE payment_id=$1", [
+    paymentId,
+    card.data.payment.amount,
+  ]);
+
+  const results = await Promise.all([
+    guest.call(endpoint, "POST", confirmation),
+    guest.call(endpoint, "POST", confirmation),
+  ]);
+  assert.deepEqual(
+    results.map(({ status }) => status),
+    [200, 200],
+  );
+  assert.equal((await readFirst()).status, "confirmed");
+  assert.equal(
+    (await guest.call("bookings")).data.bookings.filter(
+      (booking: { booking_id: string }) => booking.booking_id === id,
+    ).length,
+    1,
+  );
+  const payments = (await guest.call("payments?bookingId=" + id)).data.payments;
+  assert.equal(payments.length, 1);
+  assert.equal(payments[0].status, "paid");
+  assert.equal(payments[0].amount, card.data.payment.amount);
+  const audits = await pool.query(
+    "SELECT count(*)::int AS count FROM audit_log WHERE action='payment.demo_confirm' AND entity_id=$1",
+    [paymentId],
+  );
+  assert.equal(audits.rows[0].count, 1);
+  assert.equal(
+    (await reception.call(`bookings/${id}/check-in`, "POST")).status,
+    200,
+  );
+});
 await pool.end();
 await new Promise<void>((resolve) => smtp.close(resolve));

@@ -513,6 +513,10 @@ export default function HotelPage() {
         { "Idempotency-Key": requestRef.current.key },
       );
       setSelection(null);
+      if (user?.role === "guest") {
+        setArrival("");
+        setDataLoading(true);
+      }
       setTab("bookings");
       setSearchResult({ status: "idle" });
       refresh();
@@ -1781,8 +1785,15 @@ export default function HotelPage() {
       )}
       {paymentBooking && (
         <PaymentDialog
+          key={paymentBooking.booking_id}
           booking={paymentBooking}
           onClose={() => setPaymentBooking(null)}
+          onConfirmed={() => {
+            setPaymentBooking(null);
+            setDataLoading(true);
+            setMessage(`Payment confirmed: ${paymentBooking.booking_id}`);
+            refresh();
+          }}
         />
       )}
       {cancellationRequest && (

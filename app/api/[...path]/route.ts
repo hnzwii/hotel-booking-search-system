@@ -9,7 +9,13 @@ import {
   createBooking,
   newId,
 } from "@/lib/server/bookings";
-import { createPayment, getPayment, getPayments } from "@/lib/server/payments";
+import {
+  confirmDemoPayment,
+  createPayment,
+  demoPaymentConfirmationEnabled,
+  getPayment,
+  getPayments,
+} from "@/lib/server/payments";
 import {
   availableRoom,
   availableRoomsByFloor,
@@ -342,8 +348,12 @@ async function handle(
             )
           ).rows,
         });
+      const sort =
+        actor.role === "guest"
+          ? "b.created_at DESC"
+          : "b.check_in DESC,b.created_at DESC";
       const { rows: bookings } = await pool.query<StayState>(
-        `SELECT b.*,b.check_in::text,b.check_out::text,g.full_name,g.email,r.room_number,r.floor,r.type_code,t.type_name,(b.check_out-b.check_in)*b.booked_rate AS total FROM bookings b JOIN guests g USING(guest_id) JOIN rooms r USING(room_id) JOIN room_types t USING(type_code) WHERE ($1::text IS NULL OR b.guest_id=$1) AND ($2::date IS NULL OR (b.check_in=$2 AND b.status IN ('pending','confirmed'))) ORDER BY b.check_in DESC,b.created_at DESC`,
+        `SELECT b.*,b.check_in::text,b.check_out::text,g.full_name,g.email,r.room_number,r.floor,r.type_code,t.type_name,(b.check_out-b.check_in)*b.booked_rate AS total FROM bookings b JOIN guests g USING(guest_id) JOIN rooms r USING(room_id) JOIN room_types t USING(type_code) WHERE ($1::text IS NULL OR b.guest_id=$1) AND ($2::date IS NULL OR (b.check_in=$2 AND b.status IN ('pending','confirmed'))) ORDER BY ${sort},b.booking_id DESC`,
         [actor.role === "guest" ? actor.guest_id : null, arrival],
       );
       if (actor.role !== "guest") return json({ bookings });
@@ -445,7 +455,19 @@ async function handle(
     }
     if (path === "payments" && method === "GET") {
       await requireUser(bookingRoles);
-      return json(await getPayments(actor, url.searchParams.get("bookingId")));
+      return json({
+        ...(await getPayments(actor, url.searchParams.get("bookingId"))),
+        demoConfirmation:
+          actor.role === "guest" && demoPaymentConfirmationEnabled(url),
+      });
+    }
+    if (/^payments\/[^/]+\/demo-confirm$/.test(path) && method === "POST") {
+      if (!demoPaymentConfirmationEnabled(url))
+        throw new HttpError(404, "Not found");
+      await requireUser(["guest"]);
+      return json(
+        await confirmDemoPayment(actor, path.split("/")[1], await body()),
+      );
     }
     if (/^payments\/[^/]+$/.test(path) && method === "GET") {
       await requireUser(bookingRoles);
