@@ -1,9 +1,11 @@
 import { useEffect, useState, type ReactNode, type FormEvent } from "react";
+import { isCurrentStay } from "@/lib/stays";
 import {
   api,
   bookingStatusLabel,
   cancellationRequestLabel,
   dateLabel,
+  statuses,
   type Booking,
 } from "./types";
 
@@ -54,32 +56,51 @@ export function GuestProfile({
   const namesRequired = Boolean(
     profile?.first_name || details.firstName || details.lastName,
   );
+  const hasCurrentRoom = (booking: Booking) =>
+    booking.room_number !== null && isCurrentStay(booking, today);
+  const currentStays = bookings?.filter(hasCurrentRoom) ?? [];
   const upcoming = bookings
     ?.filter(
       (booking) =>
         booking.status === "confirmed" &&
         booking.check_in >= today &&
-        !booking.checked_in_at,
+        !booking.checked_in_at &&
+        !booking.checked_out_at &&
+        booking.cancellation_status !== "approved",
     )
     .sort((a, b) => a.check_in.localeCompare(b.check_in))[0];
   const isHistoryBooking = (booking: Booking) =>
     booking.status === "completed" ||
     booking.status === "cancelled" ||
-    booking.check_out < today;
+    booking.check_out <= today;
   const history = bookings?.filter(isHistoryBooking);
   const otherCancellationBookings = bookings?.filter(
     (booking) =>
       booking.cancellation_status &&
       booking.booking_id !== upcoming?.booking_id &&
+      !hasCurrentRoom(booking) &&
       !isHistoryBooking(booking),
   );
 
   useEffect(() => {
     let active = true;
+    let fetchingBookings = false;
+    async function loadBookings() {
+      if (fetchingBookings) return;
+      fetchingBookings = true;
+      try {
+        const data = await api<{ bookings: Booking[] }>("bookings");
+        if (active) setBookings(data.bookings);
+      } catch {
+        if (active) setBookings(null);
+      } finally {
+        fetchingBookings = false;
+      }
+    }
     async function load() {
-      const [profileResult, bookingResult] = await Promise.allSettled([
+      const [profileResult] = await Promise.allSettled([
         api<{ profile: Profile | null }>("profile"),
-        api<{ bookings: Booking[] }>("bookings"),
+        loadBookings(),
       ]);
       if (!active) return;
       if (profileResult.status === "fulfilled") {
@@ -88,14 +109,20 @@ export function GuestProfile({
       } else {
         setError("Could not load your guest details.");
       }
-      if (bookingResult.status === "fulfilled") {
-        setBookings(bookingResult.value.bookings);
-      }
       setLoading(false);
     }
     void load();
+    function refreshBookings() {
+      if (!document.hidden) void loadBookings();
+    }
+    const timer = window.setInterval(refreshBookings, 30_000);
+    window.addEventListener("focus", refreshBookings);
+    document.addEventListener("visibilitychange", refreshBookings);
     return () => {
       active = false;
+      window.clearInterval(timer);
+      window.removeEventListener("focus", refreshBookings);
+      document.removeEventListener("visibilitychange", refreshBookings);
     };
   }, []);
 
@@ -136,6 +163,7 @@ export function GuestProfile({
 
   return (
     <div className="profile-grid">
+      <section className="profile-banner guest-profile-banner"><span className="profile-avatar" aria-hidden="true">{(profile?.full_name || email).trim().slice(0, 1).toUpperCase()}</span><div><h2>{profile?.full_name || "Your guest account"}</h2><p>Manage your details and stays</p></div></section>
       <form className="panel" onSubmit={save}>
         <h2>Personal details</h2>
         {error && (
@@ -237,76 +265,125 @@ export function GuestProfile({
           {passwordButton}
         </div>
       </form>
-      <section className="panel">
-        <h2>Upcoming stay</h2>
-        {loading ? (
-          <p className="muted">Loading your bookings…</p>
-        ) : bookings === null ? (
-          <p className="muted">Could not load your bookings.</p>
-        ) : upcoming ? (
-          <>
+      <div className="profile-stays">
+        {currentStays.map((booking) => (
+          <section className="panel" key={booking.booking_id}>
+            <h2>Current stay</h2>
             <dl className="profile-details stay-details">
-              <div>
-                <dt>Check-in</dt>
-                <dd>
-                  <time dateTime={upcoming.check_in}>
-                    {stayDate.format(new Date(upcoming.check_in))}
-                  </time>
-                </dd>
-              </div>
-              {upcoming.check_out && (
-                <div>
-                  <dt>Check-out</dt>
-                  <dd>
-                    <time dateTime={upcoming.check_out}>
-                      {stayDate.format(new Date(upcoming.check_out))}
-                    </time>
-                  </dd>
-                </div>
-              )}
-              {upcoming.type_name && (
-                <div>
-                  <dt>Room type</dt>
-                  <dd>{upcoming.type_name}</dd>
-                </div>
-              )}
               <div>
                 <dt>Booking status</dt>
                 <dd>
-                  <span className={`badge ${upcoming.status}`}>
-                    {bookingStatusLabel(upcoming)}
-                  </span>
+                  <span className="badge confirmed">Checked in</span>
                 </dd>
               </div>
               <div>
-                <dt>Cancellation request</dt>
-                <dd>{cancellationRequestLabel(upcoming)}</dd>
+                <dt>Room type</dt>
+                <dd>{booking.type_name}</dd>
               </div>
+              <div>
+                <dt>Check-in</dt>
+                <dd>
+                  <time dateTime={booking.check_in}>
+                    {dateLabel(booking.check_in, true)}
+                  </time>
+                </dd>
+              </div>
+              <div>
+                <dt>Check-out</dt>
+                <dd>
+                  <time dateTime={booking.check_out}>
+                    {dateLabel(booking.check_out, true)}
+                  </time>
+                </dd>
+              </div>
+              <div>
+                <dt>Room number</dt>
+                <dd>{booking.room_number}</dd>
+              </div>
+              <div>
+                <dt>Floor</dt>
+                <dd>{booking.floor ?? "Not available"}</dd>
+              </div>
+              {booking.cancellation_status && (
+                <div>
+                  <dt>Cancellation request</dt>
+                  <dd>{cancellationRequestLabel(booking)}</dd>
+                </div>
+              )}
             </dl>
-            <a
-              className="text-button"
-              href="#my-bookings"
-              onClick={(event) => {
-                event.preventDefault();
-                onViewBookings();
-              }}
-            >
-              View my bookings
-            </a>
-          </>
-        ) : (
-          <>
-            <p className="muted">No upcoming stays.</p>
-            <button
-              className="button secondary"
-              type="button"
-              onClick={onFindRoom}
-            >
-              Find a room
-            </button>
-          </>
-        )}
-      </section>
+          </section>
+        ))}
+        <section className="panel">
+          <h2>Upcoming stay</h2>
+          {loading ? (
+            <p className="muted">Loading your bookings…</p>
+          ) : bookings === null ? (
+            <p className="muted">Could not load your bookings.</p>
+          ) : upcoming ? (
+            <>
+              <dl className="profile-details stay-details">
+                <div>
+                  <dt>Check-in</dt>
+                  <dd>
+                    <time dateTime={upcoming.check_in}>
+                      {stayDate.format(new Date(upcoming.check_in))}
+                    </time>
+                  </dd>
+                </div>
+                {upcoming.check_out && (
+                  <div>
+                    <dt>Check-out</dt>
+                    <dd>
+                      <time dateTime={upcoming.check_out}>
+                        {stayDate.format(new Date(upcoming.check_out))}
+                      </time>
+                    </dd>
+                  </div>
+                )}
+                {upcoming.type_name && (
+                  <div>
+                    <dt>Room type</dt>
+                    <dd>{upcoming.type_name}</dd>
+                  </div>
+                )}
+                <div>
+                  <dt>Booking status</dt>
+                  <dd>
+                    <span className={`badge ${upcoming.status}`}>
+                      {bookingStatusLabel(upcoming)}
+                    </span>
+                  </dd>
+                </div>
+                <div>
+                  <dt>Cancellation request</dt>
+                  <dd>{cancellationRequestLabel(upcoming)}</dd>
+                </div>
+              </dl>
+              <a
+                className="text-button"
+                href="#my-bookings"
+                onClick={(event) => {
+                  event.preventDefault();
+                  onViewBookings();
+                }}
+              >
+                View my bookings
+              </a>
+            </>
+          ) : (
+            <>
+              <p className="muted">No upcoming stays.</p>
+              <button
+                className="button secondary"
+                type="button"
+                onClick={onFindRoom}
+              >
+                Find a room
+              </button>
+            </>
+          )}
+        </section>
+      </div>
       <section
         className="panel profile-history"
         aria-labelledby="booking-history"
@@ -350,7 +427,7 @@ export function GuestProfile({
                     </td>
                     <td>
                       <span className={`badge ${booking.status}`}>
-                        {bookingStatusLabel(booking)}
+                        {statuses[booking.status]}
                       </span>
                     </td>
                     <td>{cancellationRequestLabel(booking)}</td>
@@ -368,8 +445,7 @@ export function GuestProfile({
             {otherCancellationBookings.map((booking) => (
               <div key={booking.booking_id}>
                 <dt>
-                  {booking.booking_id} · Room {booking.room_number} ·{" "}
-                  {dateLabel(booking.check_in, true)} –{" "}
+                  {booking.booking_id} · {dateLabel(booking.check_in, true)} –{" "}
                   {dateLabel(booking.check_out, true)}
                 </dt>
                 <dd>

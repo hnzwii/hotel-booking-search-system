@@ -4,6 +4,7 @@ import { z } from "zod";
 import { transaction } from "./db";
 import { type Actor, type Role, digest } from "./auth";
 import { bookingFields, checkDates, HttpError } from "./validation";
+import { availableRoom } from "./room-availability";
 export const newId = (prefix: string) =>
   prefix + randomBytes(7).toString("base64url").slice(0, 9);
 export const bookingRoles: Role[] = ["admin", "guest", "reception", "manager"];
@@ -109,8 +110,8 @@ export async function createBooking(
     }
     const room = (
       await db.query(
-        `SELECT r.* FROM rooms r WHERE type_code=$1 AND operational_status='ready' AND NOT EXISTS(SELECT 1 FROM bookings b WHERE b.room_id=r.room_id AND b.status IN ('pending','confirmed') AND b.check_in<$3 AND b.check_out>$2) ORDER BY room_number FOR UPDATE OF r SKIP LOCKED LIMIT 1`,
-        [data.typeCode, data.checkIn, data.checkOut],
+        `SELECT r.* FROM rooms r WHERE r.type_code=$3 AND ${availableRoom} ORDER BY r.room_number FOR UPDATE OF r SKIP LOCKED LIMIT 1`,
+        [data.checkIn, data.checkOut, data.typeCode],
       )
     ).rows[0];
     if (!room)

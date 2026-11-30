@@ -17,6 +17,7 @@ import { StaffPanel } from "@/components/hotel/staff-panels";
 import { Dialog } from "@/components/hotel/dialog";
 import { GuestProfile } from "@/components/hotel/guest-profile";
 import { PaymentDialog } from "@/components/hotel/payment-dialog";
+import { hotelDateFormatter, isCurrentStay } from "@/lib/stays";
 import {
   api,
   bookingStatusLabel,
@@ -83,29 +84,20 @@ type DetailedRoom = RoomType & RoomDetails;
 
 function RoomGallery({ room }: { room: DetailedRoom }) {
   const [index, setIndex] = useState(0);
-  const photos = room.photos?.length ? room.photos : ["/placeholder.jpg"];
-  const current = index % photos.length;
+  const photos = room.photos?.length ? room.photos : [];
+  const current = index % Math.max(photos.length, 1);
+  if (!photos.length) return <div className="room-photo-empty"><BedDouble size={40} /><span>Room photos unavailable</span></div>;
   return (
-    <div style={{ position: "relative", width: "100%" }}>
+    <div className="room-gallery">
       <img
         src={photos[current]}
         alt={`${room.type_name} — photo ${current + 1}`}
-        style={{
-          width: "100%",
-          height: 220,
-          objectFit: "cover",
-          display: "block",
-          borderRadius: 10,
-        }}
+        className="room-photo"
+        loading="lazy"
       />
       {photos.length > 1 && (
         <div
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            padding: "8px 0",
-          }}
+          className="gallery-controls"
         >
           <button
             type="button"
@@ -150,32 +142,22 @@ function RoomFacts({
     ? (room.amenities ?? [])
     : (room.amenities ?? []).slice(0, 4);
   return (
-    <div style={{ display: "grid", gap: 10, margin: "12px 0" }}>
-      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+    <div className="room-facts">
+      <div className="room-fact-row">
         {facts.map((fact, i) => (
           <span
             key={i}
-            style={{
-              border: "1px solid #cbd5e1",
-              borderRadius: 6,
-              padding: "4px 8px",
-              fontSize: 13,
-            }}
+            className="room-fact"
           >
             {fact}
           </span>
         ))}
       </div>
-      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+      <div className="room-fact-row">
         {amenities.map((item) => (
           <span
             key={item}
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 4,
-              fontSize: 13,
-            }}
+            className="room-amenity"
           >
             <Check size={14} />
             {item}
@@ -199,7 +181,8 @@ function plusDay(date: string, days: number) {
 export default function HotelPage() {
   const [user, setUser] = useState<User | null>(null),
     [ready, setReady] = useState(false),
-    [today, setToday] = useState("");
+    [today, setToday] = useState(""),
+    [hotelTimeZone, setHotelTimeZone] = useState("");
   const [tab, setTab] = useState<Tab>("search"),
     [busy, setBusy] = useState(false),
     [message, setMessage] = useState(""),
@@ -312,7 +295,11 @@ export default function HotelPage() {
     });
   }
   async function session() {
-    const data = await api<{ user: User | null; today: string }>("session");
+    const data = await api<{
+      user: User | null;
+      today: string;
+      hotelTimeZone: string;
+    }>("session");
     setUser(data.user);
     if (data.user && ["housekeeping", "steward"].includes(data.user.role)) {
       setTab((current) =>
@@ -324,6 +311,7 @@ export default function HotelPage() {
       );
     }
     setToday(data.today);
+    setHotelTimeZone(data.hotelTimeZone);
     setCheckIn((v) => v || data.today);
     setCheckOut((v) => v || plusDay(data.today, 1));
     setReady(true);
@@ -348,6 +336,27 @@ export default function HotelPage() {
       setReady(true);
     });
   }, []);
+  useEffect(() => {
+    if (!hotelTimeZone) return;
+    const format = hotelDateFormatter(hotelTimeZone);
+    let timer: number | undefined;
+
+    function updateDay() {
+      const now = new Date();
+      setToday(format.format(now));
+      window.clearTimeout(timer);
+      timer = window.setTimeout(updateDay, 60_000 - (now.getTime() % 60_000));
+    }
+
+    updateDay();
+    window.addEventListener("focus", updateDay);
+    document.addEventListener("visibilitychange", updateDay);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("focus", updateDay);
+      document.removeEventListener("visibilitychange", updateDay);
+    };
+  }, [hotelTimeZone]);
   useEffect(() => {
     if (!user || tab === "profile") return;
     let active = true;
@@ -585,10 +594,11 @@ export default function HotelPage() {
     </button>
   );
   return (
-    <div className="app-shell">
+    <div className={`app-shell ${staff ? "staff-shell" : "guest-shell"}`}>
       <aside className="sidebar">
         <a className="brand" href="/">
-          Hotel Booking System
+          <BedDouble size={28} aria-hidden="true" />
+          <span>Hotel Booking System<small>Comfort in every stay</small></span>
         </a>
         <nav aria-label="Main navigation">
           {nav
@@ -597,6 +607,7 @@ export default function HotelPage() {
               <button
                 key={n.id}
                 className={tab === n.id ? "nav-item active" : "nav-item"}
+                aria-current={tab === n.id ? "page" : undefined}
                 onClick={() => navigate(n.id)}
               >
                 <n.icon size={19} />
@@ -649,7 +660,7 @@ export default function HotelPage() {
         <main>
           <div className="page-heading">
             <div>
-              <h1>{titles[tab]}</h1>
+              <h1>{tab === "bookings" && !staff ? "My bookings" : titles[tab]}</h1>
               {tab !== "profile" && <p className="muted">{subtitles[tab]}</p>}
             </div>
             {tab !== "profile" && (
@@ -679,6 +690,16 @@ export default function HotelPage() {
           )}
           {tab === "search" && (
             <>
+              {!staff && (
+                <section className="stay-hero">
+                  <div>
+                    <span className="stay-eyebrow">YOUR NEXT STAY</span>
+                    <h2>Find your perfect stay.</h2>
+                    <p>Discover a comfortable room for your next visit.</p>
+                  </div>
+                  <BedDouble size={64} aria-hidden="true" />
+                </section>
+              )}
               <form
                 className="search-bar"
                 aria-label="Room search"
@@ -865,7 +886,7 @@ export default function HotelPage() {
                               setSpecial("");
                             }}
                           >
-                            Select <ArrowRight size={15} />
+                            Book room <ArrowRight size={15} />
                           </button>
                         </div>
                       </div>
@@ -991,8 +1012,29 @@ export default function HotelPage() {
                       : "Your bookings will appear here."}
                   </p>
                 </div>
+              ) : !staff && !!user ? (
+                <div className="guest-booking-grid">
+                  {bookings.map((b) => (
+                    <article className="guest-booking-card panel" key={b.booking_id}>
+                      <div className="booking-card-head"><h3>{b.type_name || "Stay"}</h3><span className={`badge ${b.status}`}>{bookingStatusLabel(b)}</span></div>
+                      <small className="booking-id">Booking {b.booking_id}</small>
+                      {b.room_number && isCurrentStay(b, today) && <p>Room № {b.room_number}</p>}
+                      <dl className="profile-details stay-details">
+                        <div><dt>Check-in</dt><dd>{dateLabel(b.check_in, true)}</dd></div>
+                        <div><dt>Check-out</dt><dd>{dateLabel(b.check_out, true)}</dd></div>
+                        <div><dt>Guest</dt><dd>{b.full_name}<small>{b.email}</small></dd></div>
+                        <div><dt>Total</dt><dd>{money(b.total || 0)}<small>{money(b.booked_rate)} / night</small></dd></div>
+                      </dl>
+                      <p className="booking-id">Special request: {b.special_request || "—"}</p>
+                      <div className="profile-actions booking-card-actions">
+                        {b.status === "pending" && <button className="button" disabled={busy} onClick={() => setPaymentBooking(b)}>Pay</button>}
+                        {b.cancellation_status ? <small>Cancellation request: {cancellationRequestLabel(b)}</small> : canRequestCancellation(b) && <button className="button secondary" disabled={busy} onClick={() => { setError(""); setCancellationRequest(b); }}>Request cancellation</button>}
+                      </div>
+                    </article>
+                  ))}
+                </div>
               ) : (
-                <div className="table-wrap">
+                <div className="table-wrap booking-table">
                   <table>
                     <thead>
                       <tr>
@@ -1012,8 +1054,15 @@ export default function HotelPage() {
                       {bookings.map((b) => (
                         <tr key={b.booking_id}>
                           <td>
-                            <strong>№ {b.room_number}</strong>
-                            <small>{b.booking_id}</small>
+                            {b.room_number &&
+                            (staff || isCurrentStay(b, today)) ? (
+                              <>
+                                <strong>№ {b.room_number}</strong>
+                                <small>{b.booking_id}</small>
+                              </>
+                            ) : (
+                              <strong>{b.booking_id}</strong>
+                            )}
                           </td>
                           {user?.role !== "housekeeping" && (
                             <td>
@@ -1053,7 +1102,7 @@ export default function HotelPage() {
                                     disabled={busy}
                                     onClick={() => setPaymentBooking(b)}
                                   >
-                                    Pay
+                                    Pay now
                                   </button>
                                 )}
                               {user?.role === "guest" &&
@@ -1448,7 +1497,8 @@ export default function HotelPage() {
             />
           )}
           {tab === "profile" && user && user.role !== "guest" && (
-            <section className="panel profile-form">
+            <section className="panel profile-form staff-profile">
+              <div className="profile-banner"><span className="profile-avatar"><UserRound size={28} /></span><div><h2>{roles[user.role]}</h2><p>Staff account</p></div></div>
               <dl className="profile-details">
                 <div>
                   <dt>Account email</dt>
@@ -1460,6 +1510,8 @@ export default function HotelPage() {
                 </div>
               </dl>
               <div className="profile-actions">{passwordButton}</div>
+              <h3>Work shortcuts</h3>
+              <div className="profile-shortcuts">{nav.filter((n) => n.show && n.id !== "profile").map((n) => <button key={n.id} type="button" className="button secondary" onClick={() => navigate(n.id)}><n.icon size={18} />{n.label}<ChevronRight size={16} /></button>)}</div>
             </section>
           )}
           <footer>BIS project · Hotel Booking System</footer>
@@ -1859,7 +1911,7 @@ export default function HotelPage() {
                   status: edit.status,
                   checkIn: edit.check_in,
                   checkOut: edit.check_out,
-                  roomId: edit.room_id,
+                  roomId: edit.room_id ?? undefined,
                   specialRequest: edit.special_request || "",
                 });
                 setEdit(null);
@@ -1897,7 +1949,7 @@ export default function HotelPage() {
             <label>
               Physical room
               <select
-                value={edit.room_id}
+                value={edit.room_id ?? ""}
                 onChange={(e) =>
                   setEdit({ ...edit, room_id: Number(e.target.value) })
                 }

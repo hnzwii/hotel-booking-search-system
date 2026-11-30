@@ -17,6 +17,7 @@ export type RoomType = {
 export type Room = {
   room_id: number;
   room_number: string;
+  floor: number | null;
   type_code: string;
   operational_status: "ready" | "maintenance";
 };
@@ -32,14 +33,15 @@ export type Booking = {
   checked_out_at: string | null;
   booking_id: string;
   guest_id: string;
-  room_id: number;
+  room_id: number | null;
   check_in: string;
   check_out: string;
   status: string;
   booked_rate: string;
   special_request: string | null;
   guests?: number | null;
-  room_number: string;
+  room_number: string | null;
+  floor: number | null;
   type_code: string;
   type_name: string;
   full_name?: string;
