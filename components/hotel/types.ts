@@ -12,6 +12,7 @@ export type RoomType = {
   base_rate: string;
   is_active: boolean;
   available: number;
+  room_numbers?: string[];
 };
 export type Room = {
   room_id: number;
@@ -37,6 +38,7 @@ export type Booking = {
   status: string;
   booked_rate: string;
   special_request: string | null;
+  guests?: number | null;
   room_number: string;
   type_code: string;
   type_name: string;
