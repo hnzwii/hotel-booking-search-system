@@ -1185,5 +1185,59 @@ await test("guest bookings are newest first and demo confirmation is atomic and 
     200,
   );
 });
+await test("pending cancellation blocks payment start and confirmation until declined", async () => {
+  for (const decision of ["rejected", "approved"] as const) {
+    const created = await guest.call(
+      "bookings",
+      "POST",
+      stay(decision === "rejected" ? 190 : 200),
+      randomUUID(),
+    );
+    assert.equal(created.status, 201);
+    const id = created.data.booking.booking_id;
+    const start = (method: string) =>
+      guest.call("payments", "POST", {
+        bookingId: id,
+        method,
+        changeMethod: true,
+      });
+    const initial = await start("card");
+    assert.equal(initial.status, 201);
+    const paymentId = initial.data.payment.payment_id;
+    const confirm = () =>
+      guest.call(`payments/${paymentId}/demo-confirm`, "POST", {
+        method: "card",
+      });
+
+    assert.equal((await guest.call("cancellations/" + id, "POST")).status, 200);
+    const message = /temporarily unavailable.*cancellation request is pending/;
+    for (const result of [await start("kaspi_qr"), await confirm()]) {
+      assert.equal(result.status, 409);
+      assert.match(result.data.error, message);
+    }
+    const details = () => guest.call("payments?bookingId=" + id);
+    const pending = (await details()).data;
+    assert.match(pending.paymentBlock, message);
+    assert.equal(pending.payments.length, 1);
+    assert.equal(pending.payments[0].status, "pending");
+    assert.equal(pending.payments[0].method, "card");
+
+    assert.equal(
+      (await reception.call("cancellations/" + id, "PATCH", { decision })).status,
+      200,
+    );
+    if (decision === "rejected") {
+      assert.equal((await details()).data.paymentBlock, null);
+      assert.equal((await start("card")).data.payment.payment_id, paymentId);
+      assert.equal((await confirm()).status, 200);
+      assert.equal((await details()).data.payments[0].status, "paid");
+    } else {
+      assert.match((await details()).data.paymentBlock, /booking was cancelled/);
+      assert.equal((await start("card")).status, 409);
+      assert.equal((await confirm()).status, 409);
+      assert.equal((await details()).data.payments[0].status, "pending");
+    }
+  }
+});
 await pool.end();
 await new Promise<void>((resolve) => smtp.close(resolve));

@@ -17,11 +17,13 @@ import { StaffPanel } from "@/components/hotel/staff-panels";
 import { Dialog } from "@/components/hotel/dialog";
 import { GuestProfile } from "@/components/hotel/guest-profile";
 import { PaymentDialog } from "@/components/hotel/payment-dialog";
+import { cancellationUpdatesChannel } from "@/lib/payment-availability";
 import { hotelDateFormatter, isCurrentStay } from "@/lib/stays";
 import {
   api,
   bookingStatusLabel,
   cancellationRequestLabel,
+  canPayBooking,
   canRequestCancellation,
   dateLabel,
   money,
@@ -1028,8 +1030,31 @@ export default function HotelPage() {
                       </dl>
                       <p className="booking-id">Special request: {b.special_request || "—"}</p>
                       <div className="profile-actions booking-card-actions">
-                        {b.status === "pending" && <button className="button" disabled={busy} onClick={() => setPaymentBooking(b)}>Pay</button>}
-                        {b.cancellation_status ? <small>Cancellation request: {cancellationRequestLabel(b)}</small> : canRequestCancellation(b) && <button className="button secondary" disabled={busy} onClick={() => { setError(""); setCancellationRequest(b); }}>Request cancellation</button>}
+                        {canPayBooking(b) && (
+                          <button
+                            className="button"
+                            disabled={busy}
+                            onClick={() => setPaymentBooking(b)}
+                          >
+                            Pay
+                          </button>
+                        )}
+                        {b.cancellation_status === "pending" ? (
+                          <small>Cancellation request pending</small>
+                        ) : b.cancellation_status ? (
+                          <small>Cancellation request: {cancellationRequestLabel(b)}</small>
+                        ) : canRequestCancellation(b) && (
+                          <button
+                            className="button secondary"
+                            disabled={busy}
+                            onClick={() => {
+                              setError("");
+                              setCancellationRequest(b);
+                            }}
+                          >
+                            Request cancellation
+                          </button>
+                        )}
                       </div>
                     </article>
                   ))}
@@ -1094,7 +1119,7 @@ export default function HotelPage() {
                           {(canManage || user?.role === "guest") && (
                             <td>
                               {user?.role === "guest" &&
-                                b.status === "pending" && (
+                                canPayBooking(b) && (
                                   <button
                                     className="button small"
                                     disabled={busy}
@@ -1104,7 +1129,9 @@ export default function HotelPage() {
                                   </button>
                                 )}
                               {user?.role === "guest" &&
-                                (b.cancellation_status ? (
+                                (b.cancellation_status === "pending" ? (
+                                  <small>Cancellation request pending</small>
+                                ) : b.cancellation_status ? (
                                   <small>
                                     Cancellation request:{" "}
                                     {cancellationRequestLabel(b)}
@@ -1787,7 +1814,10 @@ export default function HotelPage() {
         <PaymentDialog
           key={paymentBooking.booking_id}
           booking={paymentBooking}
-          onClose={() => setPaymentBooking(null)}
+          onClose={() => {
+            setPaymentBooking(null);
+            refresh();
+          }}
           onConfirmed={() => {
             setPaymentBooking(null);
             setDataLoading(true);
@@ -1814,6 +1844,18 @@ export default function HotelPage() {
                 await api(
                   `cancellations/${encodeURIComponent(cancellationRequest.booking_id)}`,
                   "POST",
+                );
+                if (typeof BroadcastChannel !== "undefined") {
+                  const updates = new BroadcastChannel(cancellationUpdatesChannel);
+                  updates.postMessage(cancellationRequest.booking_id);
+                  updates.close();
+                }
+                setBookings((current) =>
+                  current.map((booking) =>
+                    booking.booking_id === cancellationRequest.booking_id
+                      ? { ...booking, cancellation_status: "pending" }
+                      : booking,
+                  ),
                 );
                 setCancellationRequest(null);
                 setMessage(

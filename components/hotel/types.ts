@@ -1,3 +1,5 @@
+import { paymentCancellationBlock } from "@/lib/payment-availability";
+
 export type User = {
   account_id: string;
   email: string;
@@ -56,6 +58,12 @@ export function canRequestCancellation(booking: Booking) {
     (booking.status === "confirmed" || booking.status === "pending") &&
     !booking.checked_in_at &&
     !booking.cancellation_status
+  );
+}
+export function canPayBooking(booking: Booking) {
+  return (
+    booking.status === "pending" &&
+    !paymentCancellationBlock(booking.cancellation_status)
   );
 }
 export type Guest = {

@@ -1,5 +1,9 @@
 import { useEffect, useState, type FormEvent } from "react";
 import qrcode from "qrcode-generator";
+import {
+  cancellationUpdatesChannel,
+  paymentCancellationBlock,
+} from "@/lib/payment-availability";
 import { Dialog } from "./dialog";
 import { api, dateLabel, money, type Booking } from "./types";
 
@@ -97,15 +101,23 @@ export function PaymentDialog({
   const [demoConfirmation, setDemoConfirmation] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
+  const [paymentBlock, setPaymentBlock] = useState<string | null>(null);
   const activePayment = payment?.method === method ? payment : null;
   const total = booking.total ?? payment?.amount;
 
   useEffect(() => {
     let active = true;
-    api<{ payments: Payment[]; demoConfirmation: boolean }>(
-      `payments?bookingId=${encodeURIComponent(booking.booking_id)}`,
-    )
-      .then(({ payments, demoConfirmation }) => {
+    let checking = true;
+    let checkAgain = false;
+    const getDetails = () =>
+      api<{
+        payments: Payment[];
+        demoConfirmation: boolean;
+        paymentBlock: string | null;
+      }>(`payments?bookingId=${encodeURIComponent(booking.booking_id)}`);
+
+    getDetails()
+      .then(({ payments, demoConfirmation, paymentBlock }) => {
         if (!active) return;
         const existing = payments.find(
           (item) => item.status === "pending" || item.status === "paid",
@@ -113,6 +125,7 @@ export function PaymentDialog({
         setPayment(existing ?? null);
         setMethod(existing?.method ?? null);
         setDemoConfirmation(demoConfirmation);
+        setPaymentBlock(paymentBlock);
       })
       .catch(() => {
         if (!active) return;
@@ -121,9 +134,50 @@ export function PaymentDialog({
       })
       .finally(() => {
         if (active) setLoading(false);
+        finishCheck();
       });
+
+    function finishCheck() {
+      checking = false;
+      if (active && checkAgain) {
+        checkAgain = false;
+        void checkAvailability();
+      }
+    }
+
+    async function checkAvailability(afterCancellation = false) {
+      if (checking) {
+        checkAgain ||= afterCancellation;
+        return;
+      }
+      checking = true;
+      try {
+        const details = await getDetails();
+        if (active) setPaymentBlock(details.paymentBlock);
+      } catch {
+        // Payment mutations still check the current booking under a lock.
+      } finally {
+        finishCheck();
+      }
+    }
+    function checkOnReturn() {
+      if (document.visibilityState === "visible") void checkAvailability();
+    }
+    const updates =
+      typeof BroadcastChannel === "undefined"
+        ? null
+        : new BroadcastChannel(cancellationUpdatesChannel);
+    if (updates)
+      updates.onmessage = ({ data }) => {
+        if (data === booking.booking_id) void checkAvailability(true);
+      };
+    window.addEventListener("focus", checkOnReturn);
+    document.addEventListener("visibilitychange", checkOnReturn);
     return () => {
       active = false;
+      updates?.close();
+      window.removeEventListener("focus", checkOnReturn);
+      document.removeEventListener("visibilitychange", checkOnReturn);
     };
   }, [booking.booking_id, loadAttempt]);
 
@@ -133,12 +187,19 @@ export function PaymentDialog({
     try {
       await action();
     } catch (e) {
-      setError(
+      const message =
         e instanceof Error &&
-          !(e instanceof TypeError || e instanceof SyntaxError)
+        !(e instanceof TypeError || e instanceof SyntaxError)
           ? e.message
-          : "Could not process the payment. Please try again.",
-      );
+          : "Could not process the payment. Please try again.";
+      if (
+        message === paymentCancellationBlock("pending") ||
+        message === paymentCancellationBlock("approved")
+      ) {
+        setPaymentBlock(message);
+      } else {
+        setError(message);
+      }
     } finally {
       setSubmitting(false);
     }
@@ -186,7 +247,7 @@ export function PaymentDialog({
           </strong>
         </div>
       </div>
-      {error && (
+      {error && !paymentBlock && (
         <p className="notice error" role="alert">
           {error}
         </p>
@@ -194,6 +255,10 @@ export function PaymentDialog({
       {loading ? (
         <p className="muted" role="status">
           Loading payment…
+        </p>
+      ) : paymentBlock ? (
+        <p className="notice error" role="alert">
+          {paymentBlock}
         </p>
       ) : loadFailed ? (
         <button

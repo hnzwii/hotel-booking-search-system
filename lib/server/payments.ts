@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { paymentCancellationBlock } from "../payment-availability";
 import type { Actor } from "./auth";
 import { audit } from "./bookings";
 import { pool, transaction } from "./db";
@@ -31,7 +32,7 @@ export async function createPayment(actor: Actor, input: unknown) {
     // Serialize payment requests and cancellation for the same booking.
     const booking = (
       await db.query(
-        `SELECT guest_id, status, (check_out - check_in) * booked_rate AS total
+        `SELECT guest_id, status, cancellation_status, (check_out - check_in) * booked_rate AS total
          FROM bookings WHERE booking_id = $1 FOR UPDATE`,
         [data.bookingId],
       )
@@ -39,6 +40,8 @@ export async function createPayment(actor: Actor, input: unknown) {
     if (!booking) throw new HttpError(404, "Booking not found");
     if (actor.role === "guest" && booking.guest_id !== actor.guest_id)
       throw new HttpError(403, "Permission denied");
+    const paymentBlock = paymentCancellationBlock(booking.cancellation_status);
+    if (paymentBlock) throw new HttpError(409, paymentBlock);
     if (booking.status !== "pending")
       throw new HttpError(409, "Booking is not awaiting payment");
 
@@ -86,7 +89,7 @@ export async function confirmDemoPayment(
     // Take the booking lock first, as in createPayment and cancellation.
     const booking = (
       await db.query(
-        `SELECT booking_id, guest_id, status, (check_out - check_in) * booked_rate AS total
+        `SELECT booking_id, guest_id, status, cancellation_status, (check_out - check_in) * booked_rate AS total
          FROM bookings
          WHERE booking_id = (SELECT booking_id FROM payments WHERE payment_id=$1)
          FOR UPDATE`,
@@ -95,6 +98,8 @@ export async function confirmDemoPayment(
     ).rows[0];
     if (!booking || booking.guest_id !== actor.guest_id)
       throw new HttpError(404, "Payment not found");
+    const paymentBlock = paymentCancellationBlock(booking.cancellation_status);
+    if (paymentBlock) throw new HttpError(409, paymentBlock);
 
     const payment = (
       await db.query(
@@ -128,18 +133,28 @@ export async function confirmDemoPayment(
 }
 
 export async function getPayments(actor: Actor, bookingId: string | null) {
-  const { rows } = await pool.query(
-    `SELECT p.* FROM payments p JOIN bookings b USING (booking_id)
-     WHERE ($1::text <> 'guest' OR b.guest_id = $2)
-       AND ($3::text IS NULL OR p.booking_id = $3)
-     ORDER BY p.created_at DESC`,
-    [
-      actor.role,
-      actor.guest_id,
-      paymentFields.shape.bookingId.nullable().parse(bookingId),
-    ],
-  );
-  return { payments: rows };
+  const id = paymentFields.shape.bookingId.nullable().parse(bookingId);
+  const [payments, booking] = await Promise.all([
+    pool.query(
+      `SELECT p.* FROM payments p JOIN bookings b USING (booking_id)
+       WHERE ($1::text <> 'guest' OR b.guest_id = $2)
+         AND ($3::text IS NULL OR p.booking_id = $3)
+       ORDER BY p.created_at DESC`,
+      [actor.role, actor.guest_id, id],
+    ),
+    id && actor.role === "guest"
+      ? pool.query<{ cancellation_status: string | null }>(
+          "SELECT cancellation_status FROM bookings WHERE booking_id=$1 AND guest_id=$2",
+          [id, actor.guest_id],
+        )
+      : null,
+  ]);
+  return {
+    payments: payments.rows,
+    paymentBlock: paymentCancellationBlock(
+      booking?.rows[0]?.cancellation_status ?? null,
+    ),
+  };
 }
 
 export async function getPayment(actor: Actor, paymentId: string) {
