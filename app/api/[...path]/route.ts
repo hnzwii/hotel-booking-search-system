@@ -164,7 +164,7 @@ async function handle(
       return json({
         types: (
           await pool.query(
-            `SELECT t.*,count(r.room_id)::int AS available FROM room_types t JOIN rooms r USING(type_code) WHERE t.is_active AND t.capacity >= $3 AND r.operational_status='ready' AND NOT EXISTS(SELECT 1 FROM bookings b WHERE b.room_id=r.room_id AND b.status IN ('pending','confirmed') AND b.check_in<$2 AND b.check_out>$1) GROUP BY t.type_code ORDER BY t.base_rate`,
+            `SELECT t.*,count(r.room_id)::int AS available,array_agg(r.room_number ORDER BY r.room_number) AS room_numbers FROM room_types t JOIN rooms r USING(type_code) WHERE t.is_active AND t.capacity >= $3 AND r.operational_status='ready' AND NOT EXISTS(SELECT 1 FROM bookings b WHERE b.room_id=r.room_id AND b.status IN ('pending','confirmed') AND b.check_in<$2 AND b.check_out>$1) GROUP BY t.type_code ORDER BY t.base_rate`,
             [data.checkIn, data.checkOut, data.guests],
           )
         ).rows,
@@ -545,7 +545,7 @@ async function handle(
         .object({
           baseRate: z
             .number()
-            .min(0)
+            .positive("Enter a nightly rate greater than 0 KZT")
             .max(99999999.99)
             .refine((v) => Math.abs(v * 100 - Math.round(v * 100)) < 0.00001),
           isActive: z.boolean(),
