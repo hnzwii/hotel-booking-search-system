@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
+import type { RoomType } from "../components/hotel/types";
 import { SMTPServer } from "smtp-server";
 const base = process.env.TEST_BASE_URL!;
 if (!base)
@@ -135,6 +136,17 @@ await test("database setup, login and server-local date", async () => {
     (await pool.query("SELECT count(*) FROM rooms")).rows[0].count,
     "6",
   );
+});
+await test("financial dashboard is restricted to managers and admins", async () => {
+  const dashboard = await manager.call("finance");
+  assert.equal(dashboard.status, 200);
+  assert.equal(dashboard.data.summary.total_rooms, 6);
+  assert.equal(dashboard.data.summary.active_bookings, 0);
+  assert.equal(dashboard.data.roomTypes.length, 3);
+  assert.equal(dashboard.data.monthly.length, 12);
+  assert.equal(dashboard.data.payments.length, 0);
+  assert.equal((await guest.call("finance")).status, 403);
+  assert.equal((await reception.call("finance")).status, 403);
 });
 await test("public search rejects past and invalid dates", async () => {
   const b = new Browser();
@@ -277,6 +289,19 @@ await test("payment is owned, priced from the booking and safe to retry", async 
     (await guest.call("bookings")).data.bookings[0].status,
     "pending",
   );
+  const dashboard = await manager.call("finance");
+  assert.ok(
+    dashboard.data.payments.some(
+      (row: { booking_id: string; status: string }) =>
+        row.booking_id === bookingId && row.status === "pending",
+    ),
+  );
+  const currentMonth = dashboard.data.monthly.find(
+    (row: { month: string }) => row.month === today.slice(0, 7),
+  );
+  assert.ok(currentMonth);
+  assert.ok(currentMonth.booking_count > 0);
+  assert.ok(Number(currentMonth.pending_amount) > 0);
 });
 await test("simultaneous bookings cannot occupy the same Suite", async () => {
   const people = await Promise.all(
@@ -1093,6 +1118,253 @@ await test("reception reviews guest cancellation requests and only approval rele
       await available(),
       decision === "approved" ? before : before - 1,
     );
+  }
+});
+await test("DEF-02: search lists the free room numbers for each room type", async () => {
+  const visitor = new Browser();
+  await visitor.register("Room Number Guest");
+  const search = async () =>
+    (
+      await visitor.call(
+        `availability?checkIn=${date(200)}&checkOut=${date(202)}&guests=1`,
+      )
+    ).data.types as RoomType[];
+  const ready = (
+    await pool.query(
+      "SELECT room_number, type_code FROM rooms WHERE operational_status='ready'",
+    )
+  ).rows as { room_number: string; type_code: string }[];
+  const before = await search();
+  assert.ok(before.length > 0);
+  for (const type of before) {
+    assert.equal(type.room_numbers?.length, type.available, type.type_code);
+    assert.deepEqual(
+      type.room_numbers,
+      ready
+        .filter((room) => room.type_code === type.type_code)
+        .map((room) => room.room_number)
+        .sort(),
+      type.type_code,
+    );
+  }
+  const created = await visitor.call(
+    "bookings",
+    "POST",
+    { ...stay(200), guests: 1 },
+    randomUUID(),
+  );
+  assert.equal(created.status, 201);
+  const booked = (
+    await pool.query(
+      "SELECT r.room_number FROM bookings b JOIN rooms r USING(room_id) WHERE b.booking_id=$1",
+      [created.data.booking.booking_id],
+    )
+  ).rows[0].room_number;
+  const standard = (await search()).find((t) => t.type_code === "STD");
+  assert.ok(!standard?.room_numbers?.includes(booked), `room ${booked} still listed`);
+  assert.equal(standard?.room_numbers?.length, standard?.available);
+});
+await test("DEF-04: the guest count chosen at booking is saved and returned", async () => {
+  const visitor = new Browser();
+  await visitor.register("Guest Count Guest");
+  const created = await visitor.call(
+    "bookings",
+    "POST",
+    { ...stay(210, "DLX"), guests: 3 },
+    randomUUID(),
+  );
+  assert.equal(created.status, 201);
+  assert.equal(created.data.booking.guests, 3);
+  const listed = (await visitor.call("bookings")).data.bookings.find(
+    (b: { booking_id: string }) => b.booking_id === created.data.booking.booking_id,
+  );
+  assert.equal(listed.guests, 3);
+  await assert.rejects(
+    pool.query("UPDATE bookings SET guests=5 WHERE booking_id=$1", [
+      created.data.booking.booking_id,
+    ]),
+  );
+});
+await test("DEF-05: a nightly rate of 0 KZT is rejected", async () => {
+  const manager = new Browser();
+  await manager.login("manager");
+  const current = (
+    await pool.query("SELECT base_rate FROM room_types WHERE type_code='DLX'")
+  ).rows[0].base_rate;
+  for (const baseRate of [0, -1])
+    assert.equal(
+      (
+        await manager.call("room-types/DLX", "PATCH", {
+          baseRate,
+          isActive: true,
+        })
+      ).status,
+      400,
+      `baseRate=${baseRate}`,
+    );
+  assert.equal(
+    (await pool.query("SELECT base_rate FROM room_types WHERE type_code='DLX'"))
+      .rows[0].base_rate,
+    current,
+  );
+  assert.equal(
+    (
+      await manager.call("room-types/DLX", "PATCH", {
+        baseRate: 0.01,
+        isActive: true,
+      })
+    ).status,
+    200,
+  );
+  await manager.call("room-types/DLX", "PATCH", {
+    baseRate: Number(current),
+    isActive: true,
+  });
+
+});
+
+await test("guest bookings are newest first and demo confirmation is atomic and idempotent", async () => {
+  const future = await guest.call("bookings", "POST", stay(180), randomUUID());
+  const arriving = await guest.call("bookings", "POST", stay(0), randomUUID());
+  assert.equal(future.status, 201);
+  assert.equal(arriving.status, 201);
+  const id = arriving.data.booking.booking_id;
+  const readFirst = async () => (await guest.call("bookings")).data.bookings[0];
+  assert.equal((await readFirst()).booking_id, id);
+  assert.equal((await readFirst()).status, "pending");
+
+  const card = await guest.call("payments", "POST", {
+    bookingId: id,
+    method: "card",
+  });
+  assert.equal(card.status, 201);
+  const paymentId = card.data.payment.payment_id;
+  const list = await guest.call("payments?bookingId=" + id);
+  assert.equal(list.data.demoConfirmation, true);
+  for (const method of ["kaspi_qr", "card", "kaspi_qr"]) {
+    const switched = await guest.call("payments", "POST", {
+      bookingId: id,
+      method,
+      changeMethod: true,
+    });
+    assert.equal(switched.status, 200);
+    assert.equal(switched.data.payment.payment_id, paymentId);
+    assert.equal(switched.data.payment.method, method);
+    assert.equal(switched.data.payment.amount, card.data.payment.amount);
+  }
+  assert.equal((await readFirst()).status, "pending");
+  const endpoint = `payments/${paymentId}/demo-confirm`;
+  const confirmation = { method: "kaspi_qr", amount: 1 };
+  const stranger = new Browser();
+  await stranger.register("Payment Stranger");
+  assert.equal(
+    (await stranger.call(endpoint, "POST", confirmation)).status,
+    404,
+  );
+  assert.equal(
+    (await reception.call(endpoint, "POST", confirmation)).status,
+    403,
+  );
+  assert.equal(
+    (await guest.call(endpoint, "POST", { method: "card" })).status,
+    409,
+  );
+
+  await pool.query("UPDATE payments SET amount=1 WHERE payment_id=$1", [
+    paymentId,
+  ]);
+  assert.equal((await guest.call(endpoint, "POST", confirmation)).status, 409);
+  assert.equal((await readFirst()).status, "pending");
+  assert.equal(
+    (await guest.call("payments/" + paymentId)).data.payment.status,
+    "pending",
+  );
+  await pool.query("UPDATE payments SET amount=$2 WHERE payment_id=$1", [
+    paymentId,
+    card.data.payment.amount,
+  ]);
+
+  const results = await Promise.all([
+    guest.call(endpoint, "POST", confirmation),
+    guest.call(endpoint, "POST", confirmation),
+  ]);
+  assert.deepEqual(
+    results.map(({ status }) => status),
+    [200, 200],
+  );
+  assert.equal((await readFirst()).status, "confirmed");
+  assert.equal(
+    (await guest.call("bookings")).data.bookings.filter(
+      (booking: { booking_id: string }) => booking.booking_id === id,
+    ).length,
+    1,
+  );
+  const payments = (await guest.call("payments?bookingId=" + id)).data.payments;
+  assert.equal(payments.length, 1);
+  assert.equal(payments[0].status, "paid");
+  assert.equal(payments[0].amount, card.data.payment.amount);
+  const audits = await pool.query(
+    "SELECT count(*)::int AS count FROM audit_log WHERE action='payment.demo_confirm' AND entity_id=$1",
+    [paymentId],
+  );
+  assert.equal(audits.rows[0].count, 1);
+  assert.equal(
+    (await reception.call(`bookings/${id}/check-in`, "POST")).status,
+    200,
+  );
+});
+await test("pending cancellation blocks payment start and confirmation until declined", async () => {
+  for (const decision of ["rejected", "approved"] as const) {
+    const created = await guest.call(
+      "bookings",
+      "POST",
+      stay(decision === "rejected" ? 190 : 200),
+      randomUUID(),
+    );
+    assert.equal(created.status, 201);
+    const id = created.data.booking.booking_id;
+    const start = (method: string) =>
+      guest.call("payments", "POST", {
+        bookingId: id,
+        method,
+        changeMethod: true,
+      });
+    const initial = await start("card");
+    assert.equal(initial.status, 201);
+    const paymentId = initial.data.payment.payment_id;
+    const confirm = () =>
+      guest.call(`payments/${paymentId}/demo-confirm`, "POST", {
+        method: "card",
+      });
+
+    assert.equal((await guest.call("cancellations/" + id, "POST")).status, 200);
+    const message = /temporarily unavailable.*cancellation request is pending/;
+    for (const result of [await start("kaspi_qr"), await confirm()]) {
+      assert.equal(result.status, 409);
+      assert.match(result.data.error, message);
+    }
+    const details = () => guest.call("payments?bookingId=" + id);
+    const pending = (await details()).data;
+    assert.match(pending.paymentBlock, message);
+    assert.equal(pending.payments.length, 1);
+    assert.equal(pending.payments[0].status, "pending");
+    assert.equal(pending.payments[0].method, "card");
+
+    assert.equal(
+      (await reception.call("cancellations/" + id, "PATCH", { decision })).status,
+      200,
+    );
+    if (decision === "rejected") {
+      assert.equal((await details()).data.paymentBlock, null);
+      assert.equal((await start("card")).data.payment.payment_id, paymentId);
+      assert.equal((await confirm()).status, 200);
+      assert.equal((await details()).data.payments[0].status, "paid");
+    } else {
+      assert.match((await details()).data.paymentBlock, /booking was cancelled/);
+      assert.equal((await start("card")).status, 409);
+      assert.equal((await confirm()).status, 409);
+      assert.equal((await details()).data.payments[0].status, "pending");
+    }
   }
 });
 await pool.end();
