@@ -4,7 +4,8 @@ import { pool, transaction } from "./db";
 import { type Actor, requireUser } from "./auth";
 import { audit } from "./bookings";
 import { hashPassword } from "./password";
-import { hotelToday, HttpError } from "./validation";
+import { checkInRooms } from "./room-availability";
+import { hotelToday, HttpError, roomFloor } from "./validation";
 
 const staffRole = z.enum(["manager", "reception", "housekeeping", "steward"]);
 export async function staffRequest(
@@ -112,7 +113,9 @@ export async function staffRequest(
     await requireUser(["admin", "manager", "reception"]);
     const { rows } = await pool.query(
       `SELECT b.booking_id,b.check_in::text,b.check_out::text,b.status,b.checked_in_at,
-              g.first_name,g.last_name,g.full_name,g.email,g.phone,g.country,t.type_name
+              g.first_name,g.last_name,g.full_name,g.email,g.phone,g.country,t.type_name,
+              ARRAY(SELECT DISTINCT unit.floor FROM rooms unit
+                    WHERE unit.type_code=r.type_code ORDER BY unit.floor) AS floors
        FROM bookings b JOIN guests g USING(guest_id)
        JOIN rooms r USING(room_id) JOIN room_types t USING(type_code)
        WHERE b.booking_id=$1`,
@@ -122,7 +125,7 @@ export async function staffRequest(
     if (!booking) throw new HttpError(404, "Booking not found");
     if (booking.status !== "confirmed" || booking.checked_in_at)
       throw new HttpError(409, "This booking is no longer awaiting check-in");
-    return { booking };
+    return { booking, rooms: await checkInRooms(pool, booking.booking_id) };
   }
   if (
     /^bookings\/[^/]+\/(check-in|check-out)$/.test(path) &&
@@ -130,6 +133,17 @@ export async function staffRequest(
   ) {
     await requireUser(["admin", "manager", "reception"]);
     const [, id, operation] = path.split("/");
+    // Older clients confirm the room already held by the booking with an empty POST.
+    const selection =
+      operation === "check-in"
+        ? z
+            .object({
+              roomId: z.number().int().positive().max(2147483647),
+              floor: roomFloor.nullable(),
+            })
+            .optional()
+            .parse(await body())
+        : undefined;
     await transaction(async (db) => {
       const booking = (
         await db.query(
@@ -140,11 +154,6 @@ export async function staffRequest(
       if (!booking) throw new HttpError(404, "Booking not found");
       if (booking.status !== "confirmed")
         throw new HttpError(409, "Booking is no longer active");
-      const room = (
-        await db.query("SELECT * FROM rooms WHERE room_id=$1 FOR UPDATE", [
-          booking.room_id,
-        ])
-      ).rows[0];
       if (operation === "check-in") {
         if (booking.checked_in_at)
           throw new HttpError(409, "Guest is already checked in");
@@ -156,23 +165,22 @@ export async function staffRequest(
             400,
             "Check-in is only available during the booked stay",
           );
-        if (
-          room.operational_status !== "ready" ||
-          room.cleaning_status !== "clean"
-        )
-          throw new HttpError(409, "Room must be ready and clean");
-        if (
-          (
-            await db.query(
-              "SELECT 1 FROM bookings WHERE room_id=$1 AND status='confirmed' AND checked_in_at IS NOT NULL",
-              [room.room_id],
-            )
-          ).rowCount
-        )
-          throw new HttpError(409, "Room is still occupied");
+        const roomId = selection?.roomId ?? booking.room_id;
+        // Take the lock first. The availability query then sees bookings and
+        // cleaning changes committed while this transaction was waiting.
         await db.query(
-          "UPDATE bookings SET checked_in_at=now() WHERE booking_id=$1",
-          [id],
+          "SELECT room_id FROM rooms WHERE room_id=$1 FOR UPDATE",
+          [roomId],
+        );
+        const [room] = await checkInRooms(db, id, roomId);
+        if (!room || (selection && room.floor !== selection.floor))
+          throw new HttpError(
+            409,
+            "This room is no longer available on the selected floor",
+          );
+        await db.query(
+          "UPDATE bookings SET room_id=$2,checked_in_at=now() WHERE booking_id=$1",
+          [id, roomId],
         );
       } else {
         if (!booking.checked_in_at)
@@ -183,7 +191,7 @@ export async function staffRequest(
         );
         await db.query(
           "UPDATE rooms SET cleaning_status='dirty' WHERE room_id=$1",
-          [room.room_id],
+          [booking.room_id],
         );
       }
       await audit(db, actor, `booking.${operation}`, id);

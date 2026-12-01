@@ -69,7 +69,8 @@ async function handle(
     const url = new URL(request.url);
     const body = async () => {
       try {
-        return await request.json();
+        const content = await request.text();
+        return content === "" ? undefined : JSON.parse(content);
       } catch {
         throw new HttpError(400, "Invalid JSON body");
       }

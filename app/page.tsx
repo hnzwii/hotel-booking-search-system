@@ -275,6 +275,7 @@ export default function HotelPage() {
     [quality, setQuality] = useState<Quality | null>(null),
     [finance, setFinance] = useState<FinanceDashboard | null>(null);
   const [edit, setEdit] = useState<Booking | null>(null),
+    [bookingQuery, setBookingQuery] = useState(""),
     [checkInBookingId, setCheckInBookingId] = useState<string | null>(null),
     [paymentBooking, setPaymentBooking] = useState<Booking | null>(null),
     [cancellationRequest, setCancellationRequest] = useState<Booking | null>(
@@ -293,6 +294,14 @@ export default function HotelPage() {
   const canManage = !!user && ["admin", "manager"].includes(user.role);
   const canReceive =
     !!user && ["admin", "manager", "reception"].includes(user.role);
+  const query = canReceive ? bookingQuery.trim().toLowerCase() : "";
+  const visibleBookings = query
+    ? bookings.filter((booking) =>
+        [booking.full_name, booking.email, booking.booking_id].some((value) =>
+          value?.toLowerCase().includes(query),
+        ),
+      )
+    : bookings;
   const canBook =
     !user || ["admin", "guest", "reception", "manager"].includes(user.role);
   const searched = searchResult.status === "success";
@@ -712,6 +721,7 @@ export default function HotelPage() {
                     await api("logout", "POST");
                     setUser(null);
                     setBookings([]);
+                    setBookingQuery("");
                     setGuests([]);
                     setQuality(null);
                     setFinance(null);
@@ -1259,12 +1269,23 @@ export default function HotelPage() {
                     {user?.role === "guest" ? "Your bookings" : "Bookings list"}
                   </h2>
                   <p className="muted">
-                    {bookings.length} records
+                    {visibleBookings.length} records
                     {user?.role === "housekeeping"
                       ? " · Guest contact details are hidden"
                       : ""}
                   </p>
                 </div>
+                {canReceive && (
+                  <label>
+                    Find guest or booking
+                    <input
+                      type="search"
+                      placeholder="Name, email or booking ID"
+                      value={bookingQuery}
+                      onChange={(event) => setBookingQuery(event.target.value)}
+                    />
+                  </label>
+                )}
                 <label>
                   Arrivals on
                   <input
@@ -1282,12 +1303,12 @@ export default function HotelPage() {
                   </button>
                 )}
               </div>
-              {bookings.length === 0 ? (
+              {visibleBookings.length === 0 ? (
                 <div className="empty">
                   <CalendarDays />
-                  <h3>No bookings yet</h3>
+                  <h3>{query ? "No matching bookings" : "No bookings yet"}</h3>
                   <p>
-                    {arrival
+                    {query ? "Try another name, email or booking ID." : arrival
                       ? "No arrivals on this date."
                       : "Your bookings will appear here."}
                   </p>
@@ -1354,7 +1375,7 @@ export default function HotelPage() {
                       </tr>
                     </thead>
                     <tbody>
-                      {bookings.map((b) => (
+                      {visibleBookings.map((b) => (
                         <tr key={b.booking_id}>
                           <td>
                             {b.room_number &&
@@ -1466,23 +1487,33 @@ export default function HotelPage() {
                           {canReceive && (
                             <td>
                               {b.status === "confirmed" && (
-                                <button
-                                  className="text-button"
-                                  disabled={busy}
-                                  onClick={() => {
-                                    if (!b.checked_in_at) {
-                                      setCheckInBookingId(b.booking_id);
-                                      return;
-                                    }
-                                    void action(async () => {
+                                b.checked_in_at ? (
+                                  <button
+                                    className="text-button"
+                                    disabled={busy}
+                                    onClick={() => action(async () => {
                                       await api(`bookings/${b.booking_id}/check-out`, "POST");
                                       refresh();
                                       setMessage("Guest checked out; room needs cleaning");
-                                    });
-                                  }}
-                                >
-                                  {b.checked_in_at ? "Check out" : "Check in"}
-                                </button>
+                                    })}
+                                  >
+                                    Check out
+                                  </button>
+                                ) : (
+                                  <details>
+                                    <summary>Open booking</summary>
+                                    <strong>{b.full_name}</strong>
+                                    <small>{b.booking_id} · {b.type_name}</small>
+                                    <small>{dateLabel(b.check_in, true)} – {dateLabel(b.check_out, true)}</small>
+                                    <button
+                                      className="text-button"
+                                      disabled={busy}
+                                      onClick={() => setCheckInBookingId(b.booking_id)}
+                                    >
+                                      Check in
+                                    </button>
+                                  </details>
+                                )
                               )}
                             </td>
                           )}

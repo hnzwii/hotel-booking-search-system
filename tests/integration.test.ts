@@ -1388,5 +1388,96 @@ await test("pending cancellation blocks payment start and confirmation until dec
     }
   }
 });
+await test("reception rechecks the chosen floor and room under concurrent check-in", async () => {
+  const { rows } = await pool.query<{ room_id: number; room_number: string }>(
+    `INSERT INTO rooms(room_number,type_code,floor,operational_status) VALUES
+      ('IN-A','STD',NULL,'ready'), ('IN-B','STD',1,'ready'),
+      ('IN-TARGET','STD',0,'ready'), ('IN-OTHER','DLX',0,'ready'),
+      ('IN-REPAIR','STD',0,'maintenance'), ('IN-LATE','STD',0,'ready'),
+      ('IN-HELD','STD',0,'ready')
+     RETURNING room_id,room_number`,
+  );
+  const ids = Object.fromEntries(
+    rows.map((room) => [room.room_number, room.room_id]),
+  );
+  await pool.query(
+    `INSERT INTO bookings(booking_id,guest_id,room_id,check_in,check_out,booked_rate,status,checked_in_at)
+     VALUES ('BK-IN-A',$1,$2,$6,$7,25000,'confirmed',NULL),
+            ('BK-IN-B',$1,$3,$6,$7,25000,'confirmed',NULL),
+            ('BK-LATE',$1,$4,$8,$6,25000,'confirmed',now()),
+            ('BK-HELD',$1,$5,$6,$7,25000,'pending',NULL)`,
+    [
+      guestId,
+      ids["IN-A"],
+      ids["IN-B"],
+      ids["IN-LATE"],
+      ids["IN-HELD"],
+      today,
+      date(1),
+      date(-1),
+    ],
+  );
+
+  const pathA = "bookings/BK-IN-A/check-in";
+  const pathB = "bookings/BK-IN-B/check-in";
+  const options = async () =>
+    (await reception.call(pathA)).data.rooms as {
+      room_number: string;
+      floor: number | null;
+    }[];
+  const offered = (await options()).filter((r) =>
+    r.room_number.startsWith("IN-"),
+  );
+  assert.deepEqual(
+    offered.map((r) => [r.room_number, r.floor]),
+    [
+      ["IN-TARGET", 0],
+      ["IN-A", null],
+    ],
+  );
+  const target = { roomId: ids["IN-TARGET"], floor: 0 };
+  for (const room of ["IN-OTHER", "IN-REPAIR", "IN-LATE", "IN-HELD", "IN-B"]) {
+    assert.equal(
+      (
+        await reception.call(pathA, "POST", {
+          roomId: ids[room],
+          floor: room === "IN-B" ? 1 : 0,
+        })
+      ).status,
+      409,
+    );
+  }
+  assert.equal(
+    (await reception.call(pathA, "POST", { ...target, floor: null })).status,
+    409,
+  );
+  await housekeeping.call(`housekeeping/${target.roomId}`, "PATCH", {
+    status: "dirty",
+  });
+  assert.equal((await reception.call(pathA, "POST", target)).status, 409);
+  assert.ok(!(await options()).some((r) => r.room_number === "IN-TARGET"));
+  for (const status of ["cleaning", "clean"])
+    assert.equal(
+      (
+        await housekeeping.call(`housekeeping/${target.roomId}`, "PATCH", {
+          status,
+        })
+      ).status,
+      200,
+    );
+
+  const results = await Promise.all(
+    [pathA, pathB].map((path) => reception.call(path, "POST", target)),
+  );
+  assert.deepEqual(results.map((r) => r.status).sort(), [200, 409]);
+  const { rows: stays } = await pool.query(
+    "SELECT room_id,checked_in_at FROM bookings WHERE booking_id IN ('BK-IN-A','BK-IN-B') ORDER BY booking_id",
+  );
+  const winner = results.findIndex((r) => r.status === 200);
+  assert.equal(stays[winner].room_id, target.roomId);
+  assert.ok(stays[winner].checked_in_at);
+  assert.equal(stays[1 - winner].room_id, ids[winner === 0 ? "IN-B" : "IN-A"]);
+  assert.equal(stays[1 - winner].checked_in_at, null);
+});
 await pool.end();
 await new Promise<void>((resolve) => smtp.close(resolve));
