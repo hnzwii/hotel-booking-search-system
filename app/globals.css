@@ -787,3 +787,13 @@ dialog .booking-summary {overflow-wrap:anywhere;}
 dialog .stack img[alt="Demo QR"] {display:block;margin:14px auto;max-width:100%;height:auto;padding:12px;background:white;border:1px solid #e1e5dc;border-radius:12px;}
 dialog .demo-card {background:#f9f8f5;padding:16px;}
 @media(max-width:760px){.guest-booking-grid{grid-template-columns:1fr;}.profile-banner{padding:16px;}.booking-card-actions .button{flex:1 1 auto;}}
+
+.data-table { display: grid; gap: 12px; min-width: 0; }
+.table-controls, .table-pagination { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; }
+.table-controls label { min-width: 8rem; max-width: 100%; }
+.table-controls input, .table-controls select, .table-pagination select { margin: 0; }
+.table-pagination { align-items: center; font-size: .875rem; }
+.table-pagination label { display: flex; align-items: center; gap: 8px; }
+.table-pagination select { width: auto; }
+.table-pagination span { margin-right: auto; }
+.table-empty { padding: 0 16px; }

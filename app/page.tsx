@@ -1,4 +1,5 @@
 "use client";
+import { DataTable } from "@/components/hotel/data-table";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   ArrowRight,
@@ -275,7 +276,6 @@ export default function HotelPage() {
     [quality, setQuality] = useState<Quality | null>(null),
     [finance, setFinance] = useState<FinanceDashboard | null>(null);
   const [edit, setEdit] = useState<Booking | null>(null),
-    [bookingQuery, setBookingQuery] = useState(""),
     [checkInBookingId, setCheckInBookingId] = useState<string | null>(null),
     [paymentBooking, setPaymentBooking] = useState<Booking | null>(null),
     [cancellationRequest, setCancellationRequest] = useState<Booking | null>(
@@ -287,21 +287,15 @@ export default function HotelPage() {
     [editGuest, setEditGuest] = useState<Guest | null>(null),
     [newRoom, setNewRoom] = useState(""),
     [newType, setNewType] = useState("STD");
-  const [dataLoading, setDataLoading] = useState(false),
+  const [loadedView, setLoadedView] = useState<string | null>(null),
     [revision, setRevision] = useState(0);
+  const viewKey = `${user?.account_id}/${tab}/${tab === "bookings" ? arrival : ""}`;
+  const dataLoading = !!user && loadedView !== viewKey;
   const requestRef = useRef<{ payload: string; key: string } | null>(null);
   const staff = user && user.role !== "guest";
   const canManage = !!user && ["admin", "manager"].includes(user.role);
   const canReceive =
     !!user && ["admin", "manager", "reception"].includes(user.role);
-  const query = canReceive ? bookingQuery.trim().toLowerCase() : "";
-  const visibleBookings = query
-    ? bookings.filter((booking) =>
-        [booking.full_name, booking.email, booking.booking_id].some((value) =>
-          value?.toLowerCase().includes(query),
-        ),
-      )
-    : bookings;
   const canBook =
     !user || ["admin", "guest", "reception", "manager"].includes(user.role);
   const searched = searchResult.status === "success";
@@ -425,7 +419,6 @@ export default function HotelPage() {
   useEffect(() => {
     if (!user || tab === "profile") return;
     let active = true;
-    setDataLoading(true);
     setError("");
     async function load() {
       if (tab === "cancellations") {
@@ -459,16 +452,16 @@ export default function HotelPage() {
       }
     }
     load()
+      .then(() => {
+        if (active) setLoadedView(viewKey);
+      })
       .catch((e) => {
         if (active) setError(e.message);
-      })
-      .finally(() => {
-        if (active) setDataLoading(false);
       });
     return () => {
       active = false;
     };
-  }, [tab, user, arrival, revision]);
+  }, [tab, user, arrival, revision, viewKey]);
   async function search(e: FormEvent) {
     e.preventDefault();
     const request = ++searchRequest.current;
@@ -584,7 +577,7 @@ export default function HotelPage() {
       setSelection(null);
       if (user?.role === "guest") {
         setArrival("");
-        setDataLoading(true);
+        setLoadedView(null);
       }
       setTab("bookings");
       setSearchResult({ status: "idle" });
@@ -720,8 +713,8 @@ export default function HotelPage() {
                   action(async () => {
                     await api("logout", "POST");
                     setUser(null);
+                    setLoadedView(null);
                     setBookings([]);
-                    setBookingQuery("");
                     setGuests([]);
                     setQuality(null);
                     setFinance(null);
@@ -982,7 +975,7 @@ export default function HotelPage() {
               ) : null}
             </>
           )}
-          {dataLoading && tab !== "search" && tab !== "profile" && (
+          {dataLoading && !error && tab !== "search" && tab !== "profile" && (
             <p role="status" className="muted">
               Loading…
             </p>
@@ -1052,103 +1045,116 @@ export default function HotelPage() {
                   Refresh dashboard
                 </button>
               </div>
-              <div className="table-wrap">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Room category</th>
-                      <th>Total rooms</th>
-                      <th>Occupied</th>
-                      <th>Occupancy</th>
-                      <th>Maintenance</th>
-                      <th>Active bookings</th>
-                      <th>Booked nights</th>
-                      <th>Average active rate / night</th>
-                      <th>Booking value</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {finance.roomTypes.map((type) => (
-                      <tr key={type.type_code}>
-                        <td>
-                          {type.type_name}
-                          <small>{type.type_code}</small>
-                        </td>
-                        <td>{type.total_rooms}</td>
-                        <td>{type.occupied_rooms}</td>
-                        <td>
-                          {type.total_rooms
-                            ? `${Math.round(
-                                (type.occupied_rooms / type.total_rooms) * 100,
-                              )}%`
-                            : "—"}
-                        </td>
-                        <td>{type.maintenance_rooms}</td>
-                        <td>{type.active_bookings}</td>
-                        <td>{type.booked_nights}</td>
-                        <td>{money(type.average_nightly_rate)}</td>
-                        <td>{money(type.active_booking_value)}</td>
-                      </tr>
-                    ))}
-                    {!finance.roomTypes.length && (
-                      <tr>
-                        <td colSpan={9}>No room categories configured.</td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
+              <DataTable
+                label="Room category performance"
+                rows={finance.roomTypes}
+                searchValues={(t) => [
+                  t.type_code,
+                  t.type_name,
+                  t.total_rooms,
+                  t.occupied_rooms,
+                  t.active_bookings,
+                  t.booked_nights,
+                  t.maintenance_rooms,
+                  t.average_nightly_rate,
+                  t.active_booking_value,
+                ]}
+                filters={{ "Room category": (t) => t.type_name }}
+                emptyMessage="No room categories configured."
+                header={
+                  <tr>
+                    <th>Room category</th>
+                    <th>Total rooms</th>
+                    <th>Occupied</th>
+                    <th>Occupancy</th>
+                    <th>Maintenance</th>
+                    <th>Active bookings</th>
+                    <th>Booked nights</th>
+                    <th>Average active rate / night</th>
+                    <th>Booking value</th>
+                  </tr>
+                }
+              >
+                {(type) => (
+                  <tr key={type.type_code}>
+                    <td>
+                      {type.type_name}
+                      <small>{type.type_code}</small>
+                    </td>
+                    <td>{type.total_rooms}</td>
+                    <td>{type.occupied_rooms}</td>
+                    <td>
+                      {type.total_rooms
+                        ? `${Math.round(
+                            (type.occupied_rooms / type.total_rooms) * 100,
+                          )}%`
+                        : "—"}
+                    </td>
+                    <td>{type.maintenance_rooms}</td>
+                    <td>{type.active_bookings}</td>
+                    <td>{type.booked_nights}</td>
+                    <td>{money(type.average_nightly_rate)}</td>
+                    <td>{money(type.active_booking_value)}</td>
+                  </tr>
+                )}
+              </DataTable>
               <div className="section-title">
                 <h2>Recent payments</h2>
                 <span className="muted">Latest 25 records</span>
               </div>
-              <div className="table-wrap">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Date</th>
-                      <th>Booking / room</th>
-                      <th>Guest</th>
-                      <th>Method</th>
-                      <th>Status</th>
-                      <th>Amount</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {finance.payments.map((payment) => (
-                      <tr key={payment.payment_id}>
-                        <td>
-                          {new Date(payment.created_at).toLocaleString(
-                            "en-GB",
-                            { timeZone: "Asia/Almaty" },
-                          )}
-                        </td>
-                        <td>
-                          {payment.booking_id}
-                          <small>Room {payment.room_number}</small>
-                        </td>
-                        <td>{payment.full_name}</td>
-                        <td>
-                          {payment.method === "kaspi_qr" ? "Kaspi QR" : "Card"}
-                        </td>
-                        <td>
-                          <span
-                            className={`badge ${payment.status === "paid" ? "confirmed" : payment.status === "pending" ? "pending" : "cancelled"}`}
-                          >
-                            {payment.status}
-                          </span>
-                        </td>
-                        <td>{money(payment.amount)}</td>
-                      </tr>
-                    ))}
-                    {!finance.payments.length && (
-                      <tr>
-                        <td colSpan={6}>No payment records yet.</td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
+              <DataTable
+                label="Recent payments"
+                rows={finance.payments}
+                searchValues={(p) => [
+                  p.created_at,
+                  p.booking_id,
+                  p.full_name,
+                  p.room_number,
+                  p.amount,
+                ]}
+                filters={{
+                  Status: (p) => p.status,
+                  Method: (p) => (p.method === "kaspi_qr" ? "Kaspi QR" : "Card"),
+                }}
+                emptyMessage="No payment records yet."
+                header={
+                  <tr>
+                    <th>Date</th>
+                    <th>Booking / room</th>
+                    <th>Guest</th>
+                    <th>Method</th>
+                    <th>Status</th>
+                    <th>Amount</th>
+                  </tr>
+                }
+              >
+                {(payment) => (
+                  <tr key={payment.payment_id}>
+                    <td>
+                      {new Date(payment.created_at).toLocaleString(
+                        "en-GB",
+                        { timeZone: "Asia/Almaty" },
+                      )}
+                    </td>
+                    <td>
+                      {payment.booking_id}
+                      <small>Room {payment.room_number}</small>
+                    </td>
+                    <td>{payment.full_name}</td>
+                    <td>
+                      {payment.method === "kaspi_qr" ? "Kaspi QR" : "Card"}
+                    </td>
+                    <td>
+                      <span
+                        className={`badge ${payment.status === "paid" ? "confirmed" : payment.status === "pending" ? "pending" : "cancelled"}`}
+                      >
+                        {payment.status}
+                      </span>
+                    </td>
+                    <td>{money(payment.amount)}</td>
+                  </tr>
+                )}
+              </DataTable>
               <div className="section-title">
                 <h2>Monthly bookings and payments</h2>
                 <span className="muted">Last 12 months</span>
@@ -1157,34 +1163,47 @@ export default function HotelPage() {
                 Bookings and payment records are grouped by their creation
                 month.
               </p>
-              <div className="table-wrap">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Month</th>
-                      <th>Bookings</th>
-                      <th>Cancelled</th>
-                      <th>Booked nights</th>
-                      <th>Booking value</th>
-                      <th>Paid</th>
-                      <th>Awaiting payment</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {finance.monthly.map((month) => (
-                      <tr key={month.month}>
-                        <td>{month.month}</td>
-                        <td>{month.booking_count}</td>
-                        <td>{month.cancelled_bookings}</td>
-                        <td>{month.booked_nights}</td>
-                        <td>{money(month.booked_value)}</td>
-                        <td>{money(month.paid_amount)}</td>
-                        <td>{money(month.pending_amount)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <DataTable
+                label="Monthly bookings and payments"
+                rows={finance.monthly}
+                searchValues={(m) => [
+                  m.month,
+                  m.booking_count,
+                  m.cancelled_bookings,
+                  m.booked_nights,
+                  m.booked_value,
+                  m.paid_amount,
+                  m.pending_amount,
+                ]}
+                filters={{
+                  Year: (m) => m.month.slice(0, 4),
+                  "Booking activity": (m) =>
+                    m.booking_count ? "With bookings" : "No bookings",
+                }}
+                header={
+                  <tr>
+                    <th>Month</th>
+                    <th>Bookings</th>
+                    <th>Cancelled</th>
+                    <th>Booked nights</th>
+                    <th>Booking value</th>
+                    <th>Paid</th>
+                    <th>Awaiting payment</th>
+                  </tr>
+                }
+              >
+                {(month) => (
+                  <tr key={month.month}>
+                    <td>{month.month}</td>
+                    <td>{month.booking_count}</td>
+                    <td>{month.cancelled_bookings}</td>
+                    <td>{month.booked_nights}</td>
+                    <td>{money(month.booked_value)}</td>
+                    <td>{money(month.paid_amount)}</td>
+                    <td>{money(month.pending_amount)}</td>
+                  </tr>
+                )}
+              </DataTable>
               <p className="notice finance-note">
                 Payments are simulated in this demo; no money is collected.
                 Pending amounts are not counted as collected revenue.
@@ -1205,59 +1224,66 @@ export default function HotelPage() {
                 {requests.length === 0 ? (
                   <p className="muted">No requests awaiting review.</p>
                 ) : (
-                  <div className="table-wrap">
-                    <table>
-                      <thead>
-                        <tr>
-                          <th>Booking / room</th>
-                          <th>Guest</th>
-                          <th>Stay</th>
-                          <th>Decision</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {requests.map((b) => (
-                          <tr key={b.booking_id}>
-                            <td>
-                              <strong>№ {b.room_number}</strong>
-                              <small>{b.booking_id}</small>
-                            </td>
-                            <td>{b.full_name}</td>
-                            <td>
-                              {b.check_in} — {b.check_out}
-                            </td>
-                            <td>
-                              <div className="profile-actions">
-                                {(["approved", "rejected"] as const).map(
-                                  (decision) => (
-                                    <button
-                                      key={decision}
-                                      className={
-                                        decision === "approved"
-                                          ? "button small"
-                                          : "button small secondary"
-                                      }
-                                      disabled={busy}
-                                      onClick={() =>
-                                        reviewCancellation(
-                                          b.booking_id,
-                                          decision,
-                                        )
-                                      }
-                                    >
-                                      {decision === "approved"
-                                        ? "Approve"
-                                        : "Decline"}
-                                    </button>
-                                  ),
-                                )}
-                              </div>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
+                  <DataTable
+                    label="Cancellation requests"
+                    rows={requests}
+                    searchValues={(b) => [
+                      b.booking_id,
+                      b.room_number,
+                      b.full_name,
+                      b.check_in,
+                      b.check_out,
+                    ]}
+                    filters={{ Arrival: (b) => b.check_in }}
+                    header={
+                      <tr>
+                        <th>Booking / room</th>
+                        <th>Guest</th>
+                        <th>Stay</th>
+                        <th>Decision</th>
+                      </tr>
+                    }
+                  >
+                    {(b) => (
+                      <tr key={b.booking_id}>
+                        <td>
+                          <strong>№ {b.room_number}</strong>
+                          <small>{b.booking_id}</small>
+                        </td>
+                        <td>{b.full_name}</td>
+                        <td>
+                          {b.check_in} — {b.check_out}
+                        </td>
+                        <td>
+                          <div className="profile-actions">
+                            {(["approved", "rejected"] as const).map(
+                              (decision) => (
+                                <button
+                                  key={decision}
+                                  className={
+                                    decision === "approved"
+                                      ? "button small"
+                                      : "button small secondary"
+                                  }
+                                  disabled={busy}
+                                  onClick={() =>
+                                    reviewCancellation(
+                                      b.booking_id,
+                                      decision,
+                                    )
+                                  }
+                                >
+                                  {decision === "approved"
+                                    ? "Approve"
+                                    : "Decline"}
+                                </button>
+                              ),
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    )}
+                  </DataTable>
                 )}
               </>
             )}
@@ -1269,23 +1295,12 @@ export default function HotelPage() {
                     {user?.role === "guest" ? "Your bookings" : "Bookings list"}
                   </h2>
                   <p className="muted">
-                    {visibleBookings.length} records
+                    {bookings.length} records
                     {user?.role === "housekeeping"
                       ? " · Guest contact details are hidden"
                       : ""}
                   </p>
                 </div>
-                {canReceive && (
-                  <label>
-                    Find guest or booking
-                    <input
-                      type="search"
-                      placeholder="Name, email or booking ID"
-                      value={bookingQuery}
-                      onChange={(event) => setBookingQuery(event.target.value)}
-                    />
-                  </label>
-                )}
                 <label>
                   Arrivals on
                   <input
@@ -1303,12 +1318,12 @@ export default function HotelPage() {
                   </button>
                 )}
               </div>
-              {visibleBookings.length === 0 ? (
+              {bookings.length === 0 ? (
                 <div className="empty">
                   <CalendarDays />
-                  <h3>{query ? "No matching bookings" : "No bookings yet"}</h3>
+                  <h3>No bookings yet</h3>
                   <p>
-                    {query ? "Try another name, email or booking ID." : arrival
+                    {arrival
                       ? "No arrivals on this date."
                       : "Your bookings will appear here."}
                   </p>
@@ -1358,241 +1373,267 @@ export default function HotelPage() {
                   ))}
                 </div>
               ) : (
-                <div className="table-wrap booking-table">
-                  <table>
-                    <thead>
-                      <tr>
-                        <th>Booking / room</th>
-                        {user?.role !== "housekeeping" && <th>Guest</th>}
-                        <th>Stay</th>
-                        {user?.role !== "housekeeping" && <th>Price</th>}
-                        <th>Status</th>
-                        <th>Special request</th>
-                        {(canManage || user?.role === "guest") && (
-                          <th>Actions</th>
-                        )}
-                        {canReceive && <th>Reception</th>}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {visibleBookings.map((b) => (
-                        <tr key={b.booking_id}>
-                          <td>
-                            {b.room_number &&
-                            (staff || isCurrentStay(b, today)) ? (
-                              <>
-                                <strong>№ {b.room_number}</strong>
-                                {user?.role === "housekeeping" && (
-                                  <small>{b.floor === null ? "Floor not recorded" : `Floor ${b.floor}`}</small>
-                                )}
-                                <small>{b.booking_id}</small>
-                              </>
-                            ) : (
-                              <strong>{b.booking_id}</strong>
+                <DataTable
+                  label="Bookings list"
+                  rows={bookings}
+                  searchLabel={canReceive ? "Find guest or booking" : "Find booking"}
+                  searchValues={(b) => [
+                    b.booking_id,
+                    b.full_name,
+                    b.email,
+                    b.room_number,
+                    b.floor,
+                    b.type_name,
+                    b.check_in,
+                    b.check_out,
+                    b.special_request,
+                  ]}
+                  filters={{
+                    Status: bookingStatusLabel,
+                    ...(canReceive
+                      ? { "Room type": (b: Booking) => b.type_name }
+                      : { Floor: (b: Booking) => String(b.floor ?? "Not recorded") }),
+                  }}
+                  className="booking-table"
+                  header={
+                    <tr>
+                      <th>Booking / room</th>
+                      {user?.role !== "housekeeping" && <th>Guest</th>}
+                      <th>Stay</th>
+                      {user?.role !== "housekeeping" && <th>Price</th>}
+                      <th>Status</th>
+                      <th>Special request</th>
+                      {(canManage || user?.role === "guest") && (
+                        <th>Actions</th>
+                      )}
+                      {canReceive && <th>Reception</th>}
+                    </tr>
+                  }
+                >
+                  {(b) => (
+                    <tr key={b.booking_id}>
+                      <td>
+                        {b.room_number &&
+                        (staff || isCurrentStay(b, today)) ? (
+                          <>
+                            <strong>№ {b.room_number}</strong>
+                            {user?.role === "housekeeping" && (
+                              <small>{b.floor === null ? "Floor not recorded" : `Floor ${b.floor}`}</small>
                             )}
-                          </td>
-                          {user?.role !== "housekeeping" && (
-                            <td>
-                              {b.full_name}
-                              <small>{b.email}</small>
-                            </td>
-                          )}
-                          <td>
-                            {dateLabel(b.check_in)} — {dateLabel(b.check_out)}
-                            <small>
-                              {b.check_in.slice(0, 4)} · {b.type_name || "Stay"}
-                              {b.guests
-                                ? ` · ${b.guests} ${b.guests === 1 ? "guest" : "guests"}`
-                                : ""}
-                            </small>
-                          </td>
-                          {user?.role !== "housekeeping" && (
-                            <td>
-                              <strong>{money(b.total || 0)}</strong>
-                              <small>{money(b.booked_rate)} / night</small>
-                            </td>
-                          )}
-                          <td>
-                            <span className={`badge ${b.status}`}>
-                              {bookingStatusLabel(b)}
-                            </span>
-                          </td>
-                          <td className="request-cell">
-                            {b.special_request || "—"}
-                          </td>
-                          {(canManage || user?.role === "guest") && (
-                            <td>
-                              {user?.role === "guest" &&
-                                canPayBooking(b) && (
-                                  <button
-                                    className="button small"
-                                    disabled={busy}
-                                    onClick={() => setPaymentBooking(b)}
-                                  >
-                                    Pay now
-                                  </button>
-                                )}
-                              {user?.role === "guest" &&
-                                (b.cancellation_status === "pending" ? (
-                                  <small>Cancellation request pending</small>
-                                ) : b.cancellation_status ? (
-                                  <small>
-                                    Cancellation request:{" "}
-                                    {cancellationRequestLabel(b)}
-                                  </small>
-                                ) : (
-                                  canRequestCancellation(b) && (
-                                    <button
-                                      className="text-button"
-                                      disabled={busy}
-                                      onClick={() => {
-                                        setError("");
-                                        setCancellationRequest(b);
-                                      }}
-                                    >
-                                      Request cancellation
-                                    </button>
-                                  )
-                                ))}
-                              {canManage && b.status === "pending" && (
+                            <small>{b.booking_id}</small>
+                          </>
+                        ) : (
+                          <strong>{b.booking_id}</strong>
+                        )}
+                      </td>
+                      {user?.role !== "housekeeping" && (
+                        <td>
+                          {b.full_name}
+                          <small>{b.email}</small>
+                        </td>
+                      )}
+                      <td>
+                        {dateLabel(b.check_in)} — {dateLabel(b.check_out)}
+                        <small>
+                          {b.check_in.slice(0, 4)} · {b.type_name || "Stay"}
+                          {b.guests
+                            ? ` · ${b.guests} ${b.guests === 1 ? "guest" : "guests"}`
+                            : ""}
+                        </small>
+                      </td>
+                      {user?.role !== "housekeeping" && (
+                        <td>
+                          <strong>{money(b.total || 0)}</strong>
+                          <small>{money(b.booked_rate)} / night</small>
+                        </td>
+                      )}
+                      <td>
+                        <span className={`badge ${b.status}`}>
+                          {bookingStatusLabel(b)}
+                        </span>
+                      </td>
+                      <td className="request-cell">
+                        {b.special_request || "—"}
+                      </td>
+                      {(canManage || user?.role === "guest") && (
+                        <td>
+                          {user?.role === "guest" &&
+                            canPayBooking(b) && (
+                              <button
+                                className="button small"
+                                disabled={busy}
+                                onClick={() => setPaymentBooking(b)}
+                              >
+                                Pay now
+                              </button>
+                            )}
+                          {user?.role === "guest" &&
+                            (b.cancellation_status === "pending" ? (
+                              <small>Cancellation request pending</small>
+                            ) : b.cancellation_status ? (
+                              <small>
+                                Cancellation request:{" "}
+                                {cancellationRequestLabel(b)}
+                              </small>
+                            ) : (
+                              canRequestCancellation(b) && (
                                 <button
                                   className="text-button"
                                   disabled={busy}
-                                  onClick={() => setPendingCancellation(b)}
+                                  onClick={() => {
+                                    setError("");
+                                    setCancellationRequest(b);
+                                  }}
                                 >
-                                  Cancel booking
+                                  Request cancellation
                                 </button>
-                              )}
-                              {canManage && b.status !== "pending" && (
+                              )
+                            ))}
+                          {canManage && b.status === "pending" && (
+                            <button
+                              className="text-button"
+                              disabled={busy}
+                              onClick={() => setPendingCancellation(b)}
+                            >
+                              Cancel booking
+                            </button>
+                          )}
+                          {canManage && b.status !== "pending" && (
+                            <button
+                              className="text-button"
+                              disabled={
+                                busy ||
+                                b.status !== "confirmed" ||
+                                !!b.checked_in_at
+                              }
+                              onClick={() =>
+                                action(async () => {
+                                  const d = await api<{
+                                    rooms: Room[];
+                                    types: RoomType[];
+                                  }>("inventory");
+                                  setRooms(d.rooms);
+                                  setEdit(b);
+                                })
+                              }
+                            >
+                              Edit
+                            </button>
+                          )}
+                        </td>
+                      )}
+                      {canReceive && (
+                        <td>
+                          {b.status === "confirmed" && (
+                            b.checked_in_at ? (
+                              <button
+                                className="text-button"
+                                disabled={busy}
+                                onClick={() => action(async () => {
+                                  await api(`bookings/${b.booking_id}/check-out`, "POST");
+                                  refresh();
+                                  setMessage("Guest checked out; room needs cleaning");
+                                })}
+                              >
+                                Check out
+                              </button>
+                            ) : (
+                              <details>
+                                <summary>Open booking</summary>
+                                <strong>{b.full_name}</strong>
+                                <small>{b.booking_id} · {b.type_name}</small>
+                                <small>{dateLabel(b.check_in, true)} – {dateLabel(b.check_out, true)}</small>
                                 <button
                                   className="text-button"
-                                  disabled={
-                                    busy ||
-                                    b.status !== "confirmed" ||
-                                    !!b.checked_in_at
-                                  }
-                                  onClick={() =>
-                                    action(async () => {
-                                      const d = await api<{
-                                        rooms: Room[];
-                                        types: RoomType[];
-                                      }>("inventory");
-                                      setRooms(d.rooms);
-                                      setEdit(b);
-                                    })
-                                  }
+                                  disabled={busy}
+                                  onClick={() => setCheckInBookingId(b.booking_id)}
                                 >
-                                  Edit
+                                  Check in
                                 </button>
-                              )}
-                            </td>
+                              </details>
+                            )
                           )}
-                          {canReceive && (
-                            <td>
-                              {b.status === "confirmed" && (
-                                b.checked_in_at ? (
-                                  <button
-                                    className="text-button"
-                                    disabled={busy}
-                                    onClick={() => action(async () => {
-                                      await api(`bookings/${b.booking_id}/check-out`, "POST");
-                                      refresh();
-                                      setMessage("Guest checked out; room needs cleaning");
-                                    })}
-                                  >
-                                    Check out
-                                  </button>
-                                ) : (
-                                  <details>
-                                    <summary>Open booking</summary>
-                                    <strong>{b.full_name}</strong>
-                                    <small>{b.booking_id} · {b.type_name}</small>
-                                    <small>{dateLabel(b.check_in, true)} – {dateLabel(b.check_out, true)}</small>
-                                    <button
-                                      className="text-button"
-                                      disabled={busy}
-                                      onClick={() => setCheckInBookingId(b.booking_id)}
-                                    >
-                                      Check in
-                                    </button>
-                                  </details>
-                                )
-                              )}
-                            </td>
-                          )}
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                        </td>
+                      )}
+                    </tr>
+                  )}
+                </DataTable>
               )}
             </>
           )}
           {tab === "guests" && !dataLoading && (
-            <div className="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Guest</th>
-                    <th>Contact email</th>
-                    <th>ID</th>
-                    <th>Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {guests.map((g) => (
-                    <tr key={g.guest_id}>
-                      <td>
-                        <strong>{g.full_name}</strong>
-                      </td>
-                      <td>{g.email}</td>
-                      <td>
-                        <small>{g.guest_id}</small>
-                      </td>
-                      <td className="table-actions">
-                        {(canManage ||
-                          (user?.role === "steward" &&
-                            g.correction_allowed)) && (
-                          <button
-                            className="text-button"
-                            onClick={() => setEditGuest(g)}
-                          >
-                            Edit
-                          </button>
-                        )}
-                        {canManage && (
-                          <button
-                            disabled={busy || g.correction_allowed}
-                            className="text-button"
-                            onClick={() =>
-                              action(async () => {
-                                await api("correction-permissions", "POST", {
-                                  guestId: g.guest_id,
-                                });
-                                refresh();
-                                setMessage(
-                                  "Data steward can correct this guest for the next 24 hours",
-                                );
-                              })
-                            }
-                          >
-                            {g.correction_allowed
-                              ? "Permission active"
-                              : "Authorize corrections"}
-                          </button>
-                        )}
-                        {user?.role === "steward" && !g.correction_allowed && (
-                          <small>Manager permission required</small>
-                        )}
-                        {user?.role === "reception" && (
-                          <span className="muted">View only</span>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <DataTable
+              label="Guests"
+              rows={guests}
+              searchValues={(g) => [g.full_name, g.email, g.guest_id]}
+              filters={
+                canManage || user?.role === "steward"
+                  ? {
+                      "Correction access": (g) =>
+                        g.correction_allowed ? "Authorized" : "Not authorized",
+                    }
+                  : {}
+              }
+              header={
+                <tr>
+                  <th>Guest</th>
+                  <th>Contact email</th>
+                  <th>ID</th>
+                  <th>Actions</th>
+                </tr>
+              }
+            >
+              {(g) => (
+                <tr key={g.guest_id}>
+                  <td>
+                    <strong>{g.full_name}</strong>
+                  </td>
+                  <td>{g.email}</td>
+                  <td>
+                    <small>{g.guest_id}</small>
+                  </td>
+                  <td className="table-actions">
+                    {(canManage ||
+                      (user?.role === "steward" &&
+                        g.correction_allowed)) && (
+                      <button
+                        className="text-button"
+                        onClick={() => setEditGuest(g)}
+                      >
+                        Edit
+                      </button>
+                    )}
+                    {canManage && (
+                      <button
+                        disabled={busy || g.correction_allowed}
+                        className="text-button"
+                        onClick={() =>
+                          action(async () => {
+                            await api("correction-permissions", "POST", {
+                              guestId: g.guest_id,
+                            });
+                            refresh();
+                            setMessage(
+                              "Data steward can correct this guest for the next 24 hours",
+                            );
+                          })
+                        }
+                      >
+                        {g.correction_allowed
+                          ? "Permission active"
+                          : "Authorize corrections"}
+                      </button>
+                    )}
+                    {user?.role === "steward" && !g.correction_allowed && (
+                      <small>Manager permission required</small>
+                    )}
+                    {user?.role === "reception" && (
+                      <span className="muted">View only</span>
+                    )}
+                  </td>
+                </tr>
+              )}
+            </DataTable>
           )}
           {tab === "inventory" && !dataLoading && (
             <>
@@ -1658,61 +1699,65 @@ export default function HotelPage() {
                 <h2>Physical rooms</h2>
                 <span className="muted">{rooms.length} rooms</span>
               </div>
-              <div className="table-wrap">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Room</th>
-                      <th>Room type</th>
-                      <th>Condition</th>
-                      {canManage && <th>Action</th>}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {rooms.map((r) => (
-                      <tr key={r.room_id}>
-                        <td>
-                          <strong>№ {r.room_number}</strong>
-                        </td>
-                        <td>{r.type_code}</td>
-                        <td>
-                          <span
-                            className={`badge ${r.operational_status === "ready" ? "confirmed" : "cancelled"}`}
-                          >
-                            {r.operational_status === "ready"
-                              ? "Ready"
-                              : "Maintenance"}
-                          </span>
-                        </td>
-                        {canManage && (
-                          <td>
-                            <button
-                              disabled={busy}
-                              className="text-button"
-                              onClick={() =>
-                                action(async () => {
-                                  await api(`rooms/${r.room_id}`, "PATCH", {
-                                    operationalStatus:
-                                      r.operational_status === "ready"
-                                        ? "maintenance"
-                                        : "ready",
-                                  });
-                                  refresh();
-                                  setMessage("Room status updated");
-                                })
-                              }
-                            >
-                              {r.operational_status === "ready"
-                                ? "Set maintenance"
-                                : "Set ready"}
-                            </button>
-                          </td>
-                        )}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <DataTable
+                label="Physical rooms"
+                rows={rooms}
+                searchValues={(r) => [r.room_number, r.type_code]}
+                filters={{
+                  "Room type": (r) => r.type_code,
+                  Condition: (r) => r.operational_status,
+                }}
+                header={
+                  <tr>
+                    <th>Room</th>
+                    <th>Room type</th>
+                    <th>Condition</th>
+                    {canManage && <th>Action</th>}
+                  </tr>
+                }
+              >
+                {(r) => (
+                  <tr key={r.room_id}>
+                    <td>
+                      <strong>№ {r.room_number}</strong>
+                    </td>
+                    <td>{r.type_code}</td>
+                    <td>
+                      <span
+                        className={`badge ${r.operational_status === "ready" ? "confirmed" : "cancelled"}`}
+                      >
+                        {r.operational_status === "ready"
+                          ? "Ready"
+                          : "Maintenance"}
+                      </span>
+                    </td>
+                    {canManage && (
+                      <td>
+                        <button
+                          disabled={busy}
+                          className="text-button"
+                          onClick={() =>
+                            action(async () => {
+                              await api(`rooms/${r.room_id}`, "PATCH", {
+                                operationalStatus:
+                                  r.operational_status === "ready"
+                                    ? "maintenance"
+                                    : "ready",
+                              });
+                              refresh();
+                              setMessage("Room status updated");
+                            })
+                          }
+                        >
+                          {r.operational_status === "ready"
+                            ? "Set maintenance"
+                            : "Set ready"}
+                        </button>
+                      </td>
+                    )}
+                  </tr>
+                )}
+              </DataTable>
               {canManage && (
                 <form
                   className="panel inline-form"
@@ -1783,35 +1828,37 @@ export default function HotelPage() {
                 <h2>Change log</h2>
                 <span className="muted">Last 100 events</span>
               </div>
-              <div className="table-wrap">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Time</th>
-                      <th>Action</th>
-                      <th>Record</th>
-                      <th>Role</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {quality.audit.map((a) => (
-                      <tr key={a.id}>
-                        <td>
-                          {new Date(a.created_at).toLocaleString("en-GB", {
-                            timeZone: "Asia/Almaty",
-                          })}
-                        </td>
-                        <td>{a.action}</td>
-                        <td>{a.entity_id}</td>
-                        <td>{roles[a.role as keyof typeof roles] || a.role}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-                {!quality.audit.length && (
-                  <div className="empty">No changes yet</div>
+              <DataTable
+                label="Change log"
+                rows={quality.audit}
+                searchValues={(a) => [a.created_at, a.action, a.entity_id]}
+                filters={{
+                  Role: (a) => roles[a.role as keyof typeof roles] || a.role,
+                  Action: (a) => a.action,
+                }}
+                emptyMessage="No changes yet."
+                header={
+                  <tr>
+                    <th>Time</th>
+                    <th>Action</th>
+                    <th>Record</th>
+                    <th>Role</th>
+                  </tr>
+                }
+              >
+                {(a) => (
+                  <tr key={a.id}>
+                    <td>
+                      {new Date(a.created_at).toLocaleString("en-GB", {
+                        timeZone: "Asia/Almaty",
+                      })}
+                    </td>
+                    <td>{a.action}</td>
+                    <td>{a.entity_id}</td>
+                    <td>{roles[a.role as keyof typeof roles] || a.role}</td>
+                  </tr>
                 )}
-              </div>
+              </DataTable>
             </>
           )}
           {tab === "profile" && user?.role === "guest" && (
@@ -2140,7 +2187,7 @@ export default function HotelPage() {
           }}
           onConfirmed={() => {
             setPaymentBooking(null);
-            setDataLoading(true);
+            setLoadedView(null);
             setMessage(`Payment confirmed: ${paymentBooking.booking_id}`);
             refresh();
           }}

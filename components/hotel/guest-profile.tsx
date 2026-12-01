@@ -1,3 +1,4 @@
+import { DataTable } from "./data-table";
 import { useEffect, useState, type ReactNode, type FormEvent } from "react";
 import { isCurrentStay } from "@/lib/stays";
 import {
@@ -416,42 +417,53 @@ export function GuestProfile({
         ) : history.length === 0 ? (
           <p className="muted">No past or cancelled bookings.</p>
         ) : (
-          <div className="table-wrap">
-            <table aria-labelledby="booking-history">
-              <thead>
-                <tr>
-                  <th scope="col">Room type</th>
-                  <th scope="col">Check-in</th>
-                  <th scope="col">Check-out</th>
-                  <th scope="col">Booking status</th>
-                  <th scope="col">Cancellation request</th>
-                </tr>
-              </thead>
-              <tbody>
-                {history.map((booking) => (
-                  <tr key={booking.booking_id}>
-                    <td>{booking.type_name}</td>
-                    <td>
-                      <time dateTime={booking.check_in}>
-                        {dateLabel(booking.check_in, true)}
-                      </time>
-                    </td>
-                    <td>
-                      <time dateTime={booking.check_out}>
-                        {dateLabel(booking.check_out, true)}
-                      </time>
-                    </td>
-                    <td>
-                      <span className={`badge ${booking.status}`}>
-                        {statuses[booking.status]}
-                      </span>
-                    </td>
-                    <td>{cancellationRequestLabel(booking)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <DataTable
+            label="Booking history"
+            rows={history}
+            searchValues={(b) => [
+              b.type_name,
+              b.check_in,
+              b.check_out,
+              dateLabel(b.check_in, true),
+              dateLabel(b.check_out, true),
+            ]}
+            filters={{
+              "Room type": (b) => b.type_name,
+              Status: (b) => statuses[b.status],
+              "Cancellation request": cancellationRequestLabel,
+            }}
+            header={
+              <tr>
+                <th scope="col">Room type</th>
+                <th scope="col">Check-in</th>
+                <th scope="col">Check-out</th>
+                <th scope="col">Booking status</th>
+                <th scope="col">Cancellation request</th>
+              </tr>
+            }
+          >
+            {(booking) => (
+              <tr key={booking.booking_id}>
+                <td>{booking.type_name}</td>
+                <td>
+                  <time dateTime={booking.check_in}>
+                    {dateLabel(booking.check_in, true)}
+                  </time>
+                </td>
+                <td>
+                  <time dateTime={booking.check_out}>
+                    {dateLabel(booking.check_out, true)}
+                  </time>
+                </td>
+                <td>
+                  <span className={`badge ${booking.status}`}>
+                    {statuses[booking.status]}
+                  </span>
+                </td>
+                <td>{cancellationRequestLabel(booking)}</td>
+              </tr>
+            )}
+          </DataTable>
         )}
       </section>
       {otherCancellationBookings && otherCancellationBookings.length > 0 && (

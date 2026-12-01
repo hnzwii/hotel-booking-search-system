@@ -1,4 +1,5 @@
 "use client";
+import { DataTable } from "./data-table";
 import { useEffect, useState } from "react";
 import { Dialog } from "./dialog";
 import { api, roles, type Room, type User } from "./types";
@@ -172,54 +173,60 @@ export function StaffPanel({
           ))}
         </>
       ) : (
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Room number</th>
-                <th>Floor</th>
-                <th>Occupancy</th>
-                <th>Condition</th>
-                <th>Cleaning</th>
-                <th>Action</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rooms.map((r) => (
-                <tr key={r.room_id}>
-                  <td>
-                    <button
-                      className="text-button"
-                      aria-label={`Room ${r.room_number}`}
-                      onClick={() => setTaskRoomId(r.room_id)}
-                    >
-                      {r.room_number}
-                    </button>
-                  </td>
-                  <td>{r.floor ?? "Not recorded"}</td>
-                  <td>{r.occupied ? "Occupied" : "Vacant"}</td>
-                  <td>{r.operational_status}</td>
-                  <td>{r.cleaning_status}</td>
-                  <td>
-                    {user.role !== "reception" && (
-                      <button
-                        className="text-button"
-                        disabled={busy || r.operational_status !== "ready"}
-                        onClick={() =>
-                          void save(`housekeeping/${r.room_id}`, "PATCH", {
-                            status: next[r.cleaning_status],
-                          })
-                        }
-                      >
-                        {labels[r.cleaning_status]}
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <DataTable
+          label="Housekeeping rooms"
+          rows={rooms}
+          searchValues={(r) => [r.room_number]}
+          filters={{
+            Floor: (r) => String(r.floor ?? "Not recorded"),
+            Occupancy: (r) => (r.occupied ? "Occupied" : "Vacant"),
+            Condition: (r) => r.operational_status,
+            Cleaning: (r) => r.cleaning_status,
+          }}
+          header={
+            <tr>
+              <th>Room number</th>
+              <th>Floor</th>
+              <th>Occupancy</th>
+              <th>Condition</th>
+              <th>Cleaning</th>
+              <th>Action</th>
+            </tr>
+          }
+        >
+          {(r) => (
+            <tr key={r.room_id}>
+              <td>
+                <button
+                  className="text-button"
+                  aria-label={`Room ${r.room_number}`}
+                  onClick={() => setTaskRoomId(r.room_id)}
+                >
+                  {r.room_number}
+                </button>
+              </td>
+              <td>{r.floor ?? "Not recorded"}</td>
+              <td>{r.occupied ? "Occupied" : "Vacant"}</td>
+              <td>{r.operational_status}</td>
+              <td>{r.cleaning_status}</td>
+              <td>
+                {user.role !== "reception" && (
+                  <button
+                    className="text-button"
+                    disabled={busy || r.operational_status !== "ready"}
+                    onClick={() =>
+                      void save(`housekeeping/${r.room_id}`, "PATCH", {
+                        status: next[r.cleaning_status],
+                      })
+                    }
+                  >
+                    {labels[r.cleaning_status]}
+                  </button>
+                )}
+              </td>
+            </tr>
+          )}
+        </DataTable>
       )}
       {mode === "housekeeping" && task && (
         <Dialog title="Cleaning task" onClose={() => setTaskRoomId(null)}>
