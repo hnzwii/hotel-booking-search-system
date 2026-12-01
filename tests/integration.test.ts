@@ -136,6 +136,17 @@ await test("database setup, login and server-local date", async () => {
     "6",
   );
 });
+await test("financial dashboard is restricted to managers and admins", async () => {
+  const dashboard = await manager.call("finance");
+  assert.equal(dashboard.status, 200);
+  assert.equal(dashboard.data.summary.total_rooms, 6);
+  assert.equal(dashboard.data.summary.active_bookings, 0);
+  assert.equal(dashboard.data.roomTypes.length, 3);
+  assert.equal(dashboard.data.monthly.length, 12);
+  assert.equal(dashboard.data.payments.length, 0);
+  assert.equal((await guest.call("finance")).status, 403);
+  assert.equal((await reception.call("finance")).status, 403);
+});
 await test("public search rejects past and invalid dates", async () => {
   const b = new Browser();
   assert.equal(
@@ -277,6 +288,19 @@ await test("payment is owned, priced from the booking and safe to retry", async 
     (await guest.call("bookings")).data.bookings[0].status,
     "pending",
   );
+  const dashboard = await manager.call("finance");
+  assert.ok(
+    dashboard.data.payments.some(
+      (row: { booking_id: string; status: string }) =>
+        row.booking_id === bookingId && row.status === "pending",
+    ),
+  );
+  const currentMonth = dashboard.data.monthly.find(
+    (row: { month: string }) => row.month === today.slice(0, 7),
+  );
+  assert.ok(currentMonth);
+  assert.ok(currentMonth.booking_count > 0);
+  assert.ok(Number(currentMonth.pending_amount) > 0);
 });
 await test("simultaneous bookings cannot occupy the same Suite", async () => {
   const people = await Promise.all(

@@ -5,6 +5,7 @@ import {
   BedDouble,
   CalendarDays,
   Check,
+  DollarSign,
   ChevronRight,
   DoorOpen,
   LogOut,
@@ -35,6 +36,7 @@ import {
   type Quality,
 } from "@/components/hotel/types";
 type Tab =
+  | "finance"
   | "cancellations"
   | "staff"
   | "housekeeping"
@@ -52,6 +54,7 @@ const authTitles = {
   reset: "Set a new password",
 };
 const titles: Record<Tab, string> = {
+  finance: "Financial dashboard",
   cancellations: "Cancellation requests",
   staff: "Staff accounts",
   housekeeping: "Housekeeping",
@@ -63,6 +66,7 @@ const titles: Record<Tab, string> = {
   profile: "My profile",
 };
 const subtitles: Record<Exclude<Tab, "profile">, string> = {
+  finance: "Review room occupancy, booking value and payment status.",
   cancellations: "Review guest requests to cancel a booking.",
   staff: "Create staff accounts, assign roles and manage access.",
   housekeeping: "Track room cleaning and readiness for arrival.",
@@ -81,6 +85,51 @@ type RoomDetails = {
   photos?: string[] | null;
 };
 type DetailedRoom = RoomType & RoomDetails;
+type FinanceDashboard = {
+  summary: {
+    total_rooms: number;
+    ready_rooms: number;
+    maintenance_rooms: number;
+    occupied_rooms: number;
+    active_bookings: number;
+    arrivals_today: number;
+    departures_today: number;
+    collected_revenue: string;
+    pending_payments: string;
+    active_booking_value: string;
+  };
+  roomTypes: {
+    type_code: string;
+    type_name: string;
+    total_rooms: number;
+    ready_rooms: number;
+    maintenance_rooms: number;
+    occupied_rooms: number;
+    active_bookings: number;
+    booked_nights: number;
+    average_nightly_rate: string;
+    active_booking_value: string;
+  }[];
+  payments: {
+    payment_id: string;
+    booking_id: string;
+    full_name: string;
+    room_number: string;
+    amount: string;
+    method: "kaspi_qr" | "card";
+    status: "pending" | "paid" | "failed" | "refunded";
+    created_at: string;
+  }[];
+  monthly: {
+    month: string;
+    booking_count: number;
+    cancelled_bookings: number;
+    booked_nights: number;
+    booked_value: string;
+    paid_amount: string;
+    pending_amount: string;
+  }[];
+};
 
 function RoomGallery({ room }: { room: DetailedRoom }) {
   const [index, setIndex] = useState(0);
@@ -220,7 +269,8 @@ export default function HotelPage() {
     [rooms, setRooms] = useState<Room[]>([]),
     [inventory, setInventory] = useState<RoomType[]>([]),
     [guests, setGuests] = useState<Guest[]>([]),
-    [quality, setQuality] = useState<Quality | null>(null);
+    [quality, setQuality] = useState<Quality | null>(null),
+    [finance, setFinance] = useState<FinanceDashboard | null>(null);
   const [edit, setEdit] = useState<Booking | null>(null),
     [paymentBooking, setPaymentBooking] = useState<Booking | null>(null),
     [cancellationRequest, setCancellationRequest] = useState<Booking | null>(
@@ -301,6 +351,8 @@ export default function HotelPage() {
       hotelTimeZone: string;
     }>("session");
     setUser(data.user);
+    if (data.user && ["admin", "manager"].includes(data.user.role))
+      setTab((current) => (current === "search" ? "finance" : current));
     if (data.user && ["housekeeping", "steward"].includes(data.user.role)) {
       setTab((current) =>
         current === "search"
@@ -387,6 +439,10 @@ export default function HotelPage() {
       if (tab === "quality") {
         const d = await api<Quality>("quality");
         if (active) setQuality(d);
+      }
+      if (tab === "finance") {
+        const d = await api<FinanceDashboard>("finance");
+        if (active) setFinance(d);
       }
     }
     load()
@@ -525,20 +581,17 @@ export default function HotelPage() {
   const nav: { id: Tab; label: string; icon: typeof Search; show: boolean }[] =
     [
       {
+        id: "finance",
+        label: "Financial dashboard",
+        icon: DollarSign,
+        show: !!canManage,
+      },
+      {
         id: "staff",
         label: "Staff accounts",
         icon: Users,
         show: user?.role === "admin",
       },
-      {
-        id: "housekeeping",
-        label: "Housekeeping",
-        icon: DoorOpen,
-        show:
-          !!user &&
-          ["admin", "manager", "reception", "housekeeping"].includes(user.role),
-      },
-      { id: "search", label: "Search rooms", icon: Search, show: !!canBook },
       {
         id: "bookings",
         label: staff ? "Bookings" : "My bookings",
@@ -555,15 +608,29 @@ export default function HotelPage() {
       },
       {
         id: "inventory",
-        label: "Rooms and rates",
+        label: user?.role === "manager" ? "Rooms" : "Rooms and rates",
         icon: DoorOpen,
         show: !!user && ["admin", "reception", "manager"].includes(user.role),
+      },
+      {
+        id: "housekeeping",
+        label: "Housekeeping",
+        icon: DoorOpen,
+        show:
+          !!user &&
+          ["admin", "manager", "reception", "housekeeping"].includes(user.role),
       },
       {
         id: "quality",
         label: "Data quality",
         icon: ShieldCheck,
         show: !!user && ["admin", "manager", "steward"].includes(user.role),
+      },
+      {
+        id: "search",
+        label: "Search rooms",
+        icon: Search,
+        show: !!canBook && user?.role !== "manager",
       },
       {
         id: "cancellations",
@@ -639,6 +706,7 @@ export default function HotelPage() {
                     setBookings([]);
                     setGuests([]);
                     setQuality(null);
+                    setFinance(null);
                     setTab("search");
                     requestRef.current = null;
                   })
@@ -897,6 +965,210 @@ export default function HotelPage() {
             <p role="status" className="muted">
               Loading…
             </p>
+          )}
+          {tab === "finance" && finance && !dataLoading && (
+            <>
+              <div className="finance-grid">
+                <article className="panel finance-metric">
+                  <small>Collected payments</small>
+                  <strong>{money(finance.summary.collected_revenue)}</strong>
+                  <span className="muted">Paid transactions only</span>
+                </article>
+                <article className="panel finance-metric">
+                  <small>Awaiting payment</small>
+                  <strong>{money(finance.summary.pending_payments)}</strong>
+                  <span className="muted">Pending demo payments</span>
+                </article>
+                <article className="panel finance-metric">
+                  <small>Value of active bookings</small>
+                  <strong>{money(finance.summary.active_booking_value)}</strong>
+                  <span className="muted">Pending and confirmed bookings</span>
+                </article>
+                <article className="panel finance-metric">
+                  <small>Current occupancy</small>
+                  <strong>
+                    {finance.summary.occupied_rooms} /{" "}
+                    {finance.summary.total_rooms}
+                  </strong>
+                  <span className="muted">
+                    {finance.summary.total_rooms
+                      ? `${Math.round(
+                          (finance.summary.occupied_rooms /
+                            finance.summary.total_rooms) *
+                            100,
+                        )}% of rooms occupied`
+                      : "No rooms configured"}
+                  </span>
+                </article>
+                <article className="panel finance-metric">
+                  <small>Active bookings</small>
+                  <strong>{finance.summary.active_bookings}</strong>
+                  <span className="muted">Pending or confirmed</span>
+                </article>
+                <article className="panel finance-metric">
+                  <small>Today’s arrivals / departures</small>
+                  <strong>
+                    {finance.summary.arrivals_today} /{" "}
+                    {finance.summary.departures_today}
+                  </strong>
+                  <span className="muted">Confirmed stays</span>
+                </article>
+                <article className="panel finance-metric">
+                  <small>Rooms under maintenance</small>
+                  <strong>{finance.summary.maintenance_rooms}</strong>
+                  <span className="muted">
+                    {finance.summary.ready_rooms} operational rooms
+                  </span>
+                </article>
+              </div>
+              <div className="section-title">
+                <h2>Room category performance</h2>
+                <button
+                  className="button secondary small"
+                  disabled={busy}
+                  onClick={refresh}
+                >
+                  Refresh dashboard
+                </button>
+              </div>
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Room category</th>
+                      <th>Total rooms</th>
+                      <th>Occupied</th>
+                      <th>Occupancy</th>
+                      <th>Maintenance</th>
+                      <th>Active bookings</th>
+                      <th>Booked nights</th>
+                      <th>Average active rate / night</th>
+                      <th>Booking value</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {finance.roomTypes.map((type) => (
+                      <tr key={type.type_code}>
+                        <td>
+                          {type.type_name}
+                          <small>{type.type_code}</small>
+                        </td>
+                        <td>{type.total_rooms}</td>
+                        <td>{type.occupied_rooms}</td>
+                        <td>
+                          {type.total_rooms
+                            ? `${Math.round(
+                                (type.occupied_rooms / type.total_rooms) * 100,
+                              )}%`
+                            : "—"}
+                        </td>
+                        <td>{type.maintenance_rooms}</td>
+                        <td>{type.active_bookings}</td>
+                        <td>{type.booked_nights}</td>
+                        <td>{money(type.average_nightly_rate)}</td>
+                        <td>{money(type.active_booking_value)}</td>
+                      </tr>
+                    ))}
+                    {!finance.roomTypes.length && (
+                      <tr>
+                        <td colSpan={9}>No room categories configured.</td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+              <div className="section-title">
+                <h2>Recent payments</h2>
+                <span className="muted">Latest 25 records</span>
+              </div>
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Date</th>
+                      <th>Booking / room</th>
+                      <th>Guest</th>
+                      <th>Method</th>
+                      <th>Status</th>
+                      <th>Amount</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {finance.payments.map((payment) => (
+                      <tr key={payment.payment_id}>
+                        <td>
+                          {new Date(payment.created_at).toLocaleString(
+                            "en-GB",
+                            { timeZone: "Asia/Almaty" },
+                          )}
+                        </td>
+                        <td>
+                          {payment.booking_id}
+                          <small>Room {payment.room_number}</small>
+                        </td>
+                        <td>{payment.full_name}</td>
+                        <td>
+                          {payment.method === "kaspi_qr" ? "Kaspi QR" : "Card"}
+                        </td>
+                        <td>
+                          <span
+                            className={`badge ${payment.status === "paid" ? "confirmed" : payment.status === "pending" ? "pending" : "cancelled"}`}
+                          >
+                            {payment.status}
+                          </span>
+                        </td>
+                        <td>{money(payment.amount)}</td>
+                      </tr>
+                    ))}
+                    {!finance.payments.length && (
+                      <tr>
+                        <td colSpan={6}>No payment records yet.</td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+              <div className="section-title">
+                <h2>Monthly bookings and payments</h2>
+                <span className="muted">Last 12 months</span>
+              </div>
+              <p className="muted">
+                Bookings and payment records are grouped by their creation
+                month.
+              </p>
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Month</th>
+                      <th>Bookings</th>
+                      <th>Cancelled</th>
+                      <th>Booked nights</th>
+                      <th>Booking value</th>
+                      <th>Paid</th>
+                      <th>Awaiting payment</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {finance.monthly.map((month) => (
+                      <tr key={month.month}>
+                        <td>{month.month}</td>
+                        <td>{month.booking_count}</td>
+                        <td>{month.cancelled_bookings}</td>
+                        <td>{month.booked_nights}</td>
+                        <td>{money(month.booked_value)}</td>
+                        <td>{money(month.paid_amount)}</td>
+                        <td>{money(month.pending_amount)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <p className="notice finance-note">
+                Payments are simulated in this demo; no money is collected.
+                Pending amounts are not counted as collected revenue.
+              </p>
+            </>
           )}
           {tab === "cancellations" &&
             user?.role === "reception" &&
