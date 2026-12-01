@@ -128,7 +128,7 @@ export async function createBooking(
     }
     const booking = (
       await db.query(
-        `INSERT INTO bookings(booking_id,guest_id,room_id,check_in,check_out,booked_rate,special_request,status) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
+        `INSERT INTO bookings(booking_id,guest_id,room_id,check_in,check_out,booked_rate,special_request,status,guests) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
         [
           newId("BK-"),
           guestId,
@@ -138,6 +138,7 @@ export async function createBooking(
           type.base_rate,
           data.specialRequest || null,
           actor.role === "guest" ? "pending" : "confirmed",
+          data.guests,
         ],
       )
     ).rows[0];

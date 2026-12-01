@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
+import type { RoomType } from "../components/hotel/types";
 import { SMTPServer } from "smtp-server";
 const base = process.env.TEST_BASE_URL!;
 if (!base)
@@ -1118,6 +1119,107 @@ await test("reception reviews guest cancellation requests and only approval rele
       decision === "approved" ? before : before - 1,
     );
   }
+});
+await test("DEF-02: search lists the free room numbers for each room type", async () => {
+  const visitor = new Browser();
+  await visitor.register("Room Number Guest");
+  const search = async () =>
+    (
+      await visitor.call(
+        `availability?checkIn=${date(200)}&checkOut=${date(202)}&guests=1`,
+      )
+    ).data.types as RoomType[];
+  const ready = (
+    await pool.query(
+      "SELECT room_number, type_code FROM rooms WHERE operational_status='ready'",
+    )
+  ).rows as { room_number: string; type_code: string }[];
+  const before = await search();
+  assert.ok(before.length > 0);
+  for (const type of before) {
+    assert.equal(type.room_numbers?.length, type.available, type.type_code);
+    assert.deepEqual(
+      type.room_numbers,
+      ready
+        .filter((room) => room.type_code === type.type_code)
+        .map((room) => room.room_number)
+        .sort(),
+      type.type_code,
+    );
+  }
+  const created = await visitor.call(
+    "bookings",
+    "POST",
+    { ...stay(200), guests: 1 },
+    randomUUID(),
+  );
+  assert.equal(created.status, 201);
+  const booked = (
+    await pool.query(
+      "SELECT r.room_number FROM bookings b JOIN rooms r USING(room_id) WHERE b.booking_id=$1",
+      [created.data.booking.booking_id],
+    )
+  ).rows[0].room_number;
+  const standard = (await search()).find((t) => t.type_code === "STD");
+  assert.ok(!standard?.room_numbers?.includes(booked), `room ${booked} still listed`);
+  assert.equal(standard?.room_numbers?.length, standard?.available);
+});
+await test("DEF-04: the guest count chosen at booking is saved and returned", async () => {
+  const visitor = new Browser();
+  await visitor.register("Guest Count Guest");
+  const created = await visitor.call(
+    "bookings",
+    "POST",
+    { ...stay(210, "DLX"), guests: 3 },
+    randomUUID(),
+  );
+  assert.equal(created.status, 201);
+  assert.equal(created.data.booking.guests, 3);
+  const listed = (await visitor.call("bookings")).data.bookings.find(
+    (b: { booking_id: string }) => b.booking_id === created.data.booking.booking_id,
+  );
+  assert.equal(listed.guests, 3);
+  await assert.rejects(
+    pool.query("UPDATE bookings SET guests=5 WHERE booking_id=$1", [
+      created.data.booking.booking_id,
+    ]),
+  );
+});
+await test("DEF-05: a nightly rate of 0 KZT is rejected", async () => {
+  const manager = new Browser();
+  await manager.login("manager");
+  const current = (
+    await pool.query("SELECT base_rate FROM room_types WHERE type_code='DLX'")
+  ).rows[0].base_rate;
+  for (const baseRate of [0, -1])
+    assert.equal(
+      (
+        await manager.call("room-types/DLX", "PATCH", {
+          baseRate,
+          isActive: true,
+        })
+      ).status,
+      400,
+      `baseRate=${baseRate}`,
+    );
+  assert.equal(
+    (await pool.query("SELECT base_rate FROM room_types WHERE type_code='DLX'"))
+      .rows[0].base_rate,
+    current,
+  );
+  assert.equal(
+    (
+      await manager.call("room-types/DLX", "PATCH", {
+        baseRate: 0.01,
+        isActive: true,
+      })
+    ).status,
+    200,
+  );
+  await manager.call("room-types/DLX", "PATCH", {
+    baseRate: Number(current),
+    isActive: true,
+  });
 });
 await pool.end();
 await new Promise<void>((resolve) => smtp.close(resolve));
