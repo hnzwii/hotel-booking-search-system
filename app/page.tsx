@@ -1816,6 +1816,7 @@ export default function HotelPage() {
               key={user.account_id}
               email={user.email}
               today={today}
+              hotelTimeZone={hotelTimeZone}
               passwordButton={passwordButton}
               onViewBookings={() => {
                 setArrival("");

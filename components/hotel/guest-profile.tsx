@@ -35,12 +35,14 @@ const stayDate = new Intl.DateTimeFormat("en-GB", {
 export function GuestProfile({
   email,
   today,
+  hotelTimeZone,
   passwordButton,
   onViewBookings,
   onFindRoom,
 }: {
   email: string;
   today: string;
+  hotelTimeZone: string;
   passwordButton: ReactNode;
   onViewBookings: () => void;
   onFindRoom: () => void;
@@ -276,6 +278,20 @@ export function GuestProfile({
                   <span className="badge confirmed">Checked in</span>
                 </dd>
               </div>
+              {booking.checked_in_at && (
+                <div>
+                  <dt>Checked in at</dt>
+                  <dd>
+                    <time dateTime={booking.checked_in_at}>
+                      {new Date(booking.checked_in_at).toLocaleString("en-GB", {
+                        dateStyle: "medium",
+                        timeStyle: "short",
+                        timeZone: hotelTimeZone,
+                      })}
+                    </time>
+                  </dd>
+                </div>
+              )}
               <div>
                 <dt>Room type</dt>
                 <dd>{booking.type_name}</dd>

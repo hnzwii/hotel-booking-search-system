@@ -1479,5 +1479,60 @@ await test("reception rechecks the chosen floor and room under concurrent check-
   assert.equal(stays[1 - winner].room_id, ids[winner === 0 ? "IN-B" : "IN-A"]);
   assert.equal(stays[1 - winner].checked_in_at, null);
 });
+await test("the guest sees the Deluxe room assigned at reception throughout the current stay", async () => {
+  const {
+    rows: [target],
+  } = await pool.query(
+    "INSERT INTO rooms(room_number,type_code,floor) VALUES('402-D','DLX',4) RETURNING room_id",
+  );
+  const created = await reception.call(
+    "bookings",
+    "POST",
+    {
+      ...stay(0, "DLX"),
+      checkOut: date(3),
+      guestId,
+    },
+    randomUUID(),
+  );
+  assert.equal(created.status, 201);
+  const booking = created.data.booking;
+  assert.equal(booking.status, "confirmed");
+  assert.notEqual(booking.room_id, target.room_id);
+  const readGuestStay = async () =>
+    (await guest.call("bookings")).data.bookings.find(
+      (row: { booking_id: string }) => row.booking_id === booking.booking_id,
+    );
+  assert.equal((await readGuestStay()).room_number, null);
+  const endpoint = `bookings/${booking.booking_id}`;
+  assert.equal(
+    (
+      await reception.call(`${endpoint}/check-in`, "POST", {
+        roomId: target.room_id,
+        floor: 4,
+      })
+    ).status,
+    200,
+  );
+  const current = await readGuestStay();
+  assert.ok(current.checked_in_at);
+  assert.equal(current.type_name, "Deluxe");
+  assert.equal(current.room_id, target.room_id);
+  assert.equal(current.room_number, "402-D");
+  assert.equal(current.floor, 4);
+  assert.equal(
+    (await reception.call(`${endpoint}/check-out`, "POST")).status,
+    200,
+  );
+  assert.equal((await readGuestStay()).room_number, null);
+  const saved = (
+    await pool.query(
+      "SELECT room_id,checked_in_at FROM bookings WHERE booking_id=$1",
+      [booking.booking_id],
+    )
+  ).rows[0];
+  assert.equal(saved.room_id, target.room_id);
+  assert.equal(saved.checked_in_at.toISOString(), current.checked_in_at);
+});
 await pool.end();
 await new Promise<void>((resolve) => smtp.close(resolve));
