@@ -1,6 +1,7 @@
 import { DataTable } from "./data-table";
 import { useEffect, useState, type ReactNode, type FormEvent } from "react";
 import { isCurrentStay } from "@/lib/stays";
+import { CancellationDetails } from "./cancellation-details";
 import {
   api,
   bookingStatusLabel,
@@ -324,7 +325,10 @@ export function GuestProfile({
               {booking.cancellation_status && (
                 <div>
                   <dt>Cancellation request</dt>
-                  <dd>{cancellationRequestLabel(booking)}</dd>
+                  <dd>
+                    {cancellationRequestLabel(booking)}
+                    <CancellationDetails request={booking} />
+                  </dd>
                 </div>
               )}
             </dl>
@@ -373,7 +377,10 @@ export function GuestProfile({
                 </div>
                 <div>
                   <dt>Cancellation request</dt>
-                  <dd>{cancellationRequestLabel(upcoming)}</dd>
+                  <dd>
+                    {cancellationRequestLabel(upcoming)}
+                    {upcoming.cancellation_status && <CancellationDetails request={upcoming} />}
+                  </dd>
                 </div>
               </dl>
               <a
@@ -460,7 +467,12 @@ export function GuestProfile({
                     {statuses[booking.status]}
                   </span>
                 </td>
-                <td>{cancellationRequestLabel(booking)}</td>
+                <td>
+                  {cancellationRequestLabel(booking)}
+                  {booking.cancellation_status && (
+                    <CancellationDetails request={booking} />
+                  )}
+                </td>
               </tr>
             )}
           </DataTable>
@@ -478,6 +490,7 @@ export function GuestProfile({
                 </dt>
                 <dd>
                   Cancellation request: {cancellationRequestLabel(booking)}
+                  <CancellationDetails request={booking} />
                 </dd>
               </div>
             ))}

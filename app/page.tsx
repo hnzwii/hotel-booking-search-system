@@ -20,6 +20,12 @@ import { Dialog } from "@/components/hotel/dialog";
 import { CheckInDialog } from "@/components/hotel/check-in-dialog";
 import { GuestProfile } from "@/components/hotel/guest-profile";
 import { PaymentDialog } from "@/components/hotel/payment-dialog";
+import {
+  CancellationDetails,
+  CancellationReasonFields,
+  CancellationRefundPreview,
+  ContactCancellationGuest,
+} from "@/components/hotel/cancellation-details";
 import { cancellationUpdatesChannel } from "@/lib/payment-availability";
 import { hotelDateFormatter, isCurrentStay } from "@/lib/stays";
 import {
@@ -265,9 +271,20 @@ export default function HotelPage() {
   const [details, setDetails] = useState<DetailedRoom | null>(null);
   type CancellationRow = Pick<
     Booking,
-    "booking_id" | "room_number" | "full_name" | "check_in" | "check_out"
+    | "booking_id"
+    | "room_number"
+    | "full_name"
+    | "check_in"
+    | "check_out"
+    | "cancellation_reason"
+    | "cancellation_details"
+    | "cancellation_payment"
+    | "email"
+    | "phone"
   >;
   const [requests, setRequests] = useState<CancellationRow[]>([]);
+  const [approval, setApproval] = useState<CancellationRow | null>(null);
+  const [demoRefundEnabled, setDemoRefundEnabled] = useState(false);
   const [bookings, setBookings] = useState<Booking[]>([]),
     [arrival, setArrival] = useState(""),
     [rooms, setRooms] = useState<Room[]>([]),
@@ -338,17 +355,32 @@ export default function HotelPage() {
       setBusy(false);
     }
   }
-  function reviewCancellation(id: string, decision: "approved" | "rejected") {
+  function approveCancellation(id: string) {
     return action(async () => {
-      await api("cancellations/" + id, "PATCH", { decision });
+      await api("cancellations/" + id, "PATCH", { decision: "approved" });
       setRequests((current) =>
         current.filter((request) => request.booking_id !== id),
       );
-      setMessage(
-        decision === "approved"
-          ? "Cancellation approved. Booking cancelled."
-          : "Request declined. Booking retained.",
+      setApproval(null);
+      setArrival("");
+      setTab("bookings");
+      setMessage("Cancellation approved. Booking cancelled.");
+      refresh();
+    });
+  }
+  function processDemoRefund(id: string, outcome: "complete" | "fail") {
+    return action(async () => {
+      const result = await api<{ refundStatus: "demo_completed" | "failed" }>(
+        `cancellations/${encodeURIComponent(id)}/demo-refund`,
+        "POST",
+        { outcome },
       );
+      if (result.refundStatus === "failed") {
+        setMessage("Demo refund failed. You can retry it from Bookings.");
+      } else {
+        setMessage("Demo refund completed.");
+      }
+      refresh();
     });
   }
   async function session() {
@@ -426,10 +458,13 @@ export default function HotelPage() {
         if (active) setRequests(d.requests);
       }
       if (tab === "bookings") {
-        const d = await api<{ bookings: Booking[] }>(
+        const d = await api<{ bookings: Booking[]; demoRefundEnabled?: boolean }>(
           `bookings${arrival ? "?arrival=" + arrival : ""}`,
         );
-        if (active) setBookings(d.bookings);
+        if (active) {
+          setBookings(d.bookings);
+          setDemoRefundEnabled(d.demoRefundEnabled === true);
+        }
       }
       if (tab === "guests" || (tab === "search" && user?.role !== "guest")) {
         const d = await api<{ guests: Guest[] }>("guests");
@@ -1240,6 +1275,7 @@ export default function HotelPage() {
                         <th>Booking / room</th>
                         <th>Guest</th>
                         <th>Stay</th>
+                        <th>Reason for cancellation</th>
                         <th>Decision</th>
                       </tr>
                     }
@@ -1254,31 +1290,22 @@ export default function HotelPage() {
                         <td>
                           {b.check_in} — {b.check_out}
                         </td>
+                        <td className="request-cell">
+                          <CancellationDetails request={b} />
+                        </td>
                         <td>
                           <div className="profile-actions">
-                            {(["approved", "rejected"] as const).map(
-                              (decision) => (
-                                <button
-                                  key={decision}
-                                  className={
-                                    decision === "approved"
-                                      ? "button small"
-                                      : "button small secondary"
-                                  }
-                                  disabled={busy}
-                                  onClick={() =>
-                                    reviewCancellation(
-                                      b.booking_id,
-                                      decision,
-                                    )
-                                  }
-                                >
-                                  {decision === "approved"
-                                    ? "Approve"
-                                    : "Decline"}
-                                </button>
-                              ),
-                            )}
+                            <button
+                              className="button small"
+                              disabled={busy}
+                              onClick={() => {
+                                setError("");
+                                setApproval(b);
+                              }}
+                            >
+                              Approve cancellation
+                            </button>
+                            <ContactCancellationGuest guest={b} />
                           </div>
                         </td>
                       </tr>
@@ -1342,6 +1369,7 @@ export default function HotelPage() {
                         <div><dt>Total</dt><dd>{money(b.total || 0)}<small>{money(b.booked_rate)} / night</small></dd></div>
                       </dl>
                       <p className="booking-id">Special request: {b.special_request || "—"}</p>
+                      {b.cancellation_status && <CancellationDetails request={b} />}
                       <div className="profile-actions booking-card-actions">
                         {canPayBooking(b) && (
                           <button
@@ -1403,6 +1431,7 @@ export default function HotelPage() {
                       {user?.role !== "housekeeping" && <th>Price</th>}
                       <th>Status</th>
                       <th>Special request</th>
+                      {canReceive && <th>Cancellation request</th>}
                       {(canManage || user?.role === "guest") && (
                         <th>Actions</th>
                       )}
@@ -1455,6 +1484,44 @@ export default function HotelPage() {
                       <td className="request-cell">
                         {b.special_request || "—"}
                       </td>
+                      {canReceive && (
+                          <td className="request-cell">
+                            {b.cancellation_status ? (
+                              <>
+                                <strong>{cancellationRequestLabel(b)}</strong>
+                                <CancellationDetails request={b} />
+                                {b.cancellation_status === "pending" && (
+                                  <ContactCancellationGuest guest={b} />
+                                )}
+                                {demoRefundEnabled &&
+                                  b.cancellation_status === "approved" &&
+                                  (b.cancellation_payment?.refund_status === "pending" ||
+                                    b.cancellation_payment?.refund_status === "failed") && (
+                                    <div className="profile-actions">
+                                      <button
+                                        className="text-button"
+                                        disabled={busy}
+                                        onClick={() => processDemoRefund(b.booking_id, "complete")}
+                                      >
+                                        {b.cancellation_payment.refund_status === "failed"
+                                          ? "Retry demo refund"
+                                          : "Complete demo refund"}
+                                      </button>
+                                      {b.cancellation_payment.refund_status === "pending" && (
+                                        <button
+                                          className="text-button"
+                                          disabled={busy}
+                                          onClick={() => processDemoRefund(b.booking_id, "fail")}
+                                        >
+                                          Simulate refund failure
+                                        </button>
+                                      )}
+                                    </div>
+                                  )}
+                              </>
+                            ) : "—"}
+                          </td>
+                        )}
                       {(canManage || user?.role === "guest") && (
                         <td>
                           {user?.role === "guest" &&
@@ -2207,10 +2274,15 @@ export default function HotelPage() {
             className="stack"
             onSubmit={(event) => {
               event.preventDefault();
+              const form = new FormData(event.currentTarget);
               void action(async () => {
-                await api(
+                const saved = await api<Pick<Booking, "cancellation_reason" | "cancellation_details">>(
                   `cancellations/${encodeURIComponent(cancellationRequest.booking_id)}`,
                   "POST",
+                  {
+                    reason: form.get("reason"),
+                    additionalDetails: form.get("additionalDetails"),
+                  },
                 );
                 if (typeof BroadcastChannel !== "undefined") {
                   const updates = new BroadcastChannel(cancellationUpdatesChannel);
@@ -2220,7 +2292,7 @@ export default function HotelPage() {
                 setBookings((current) =>
                   current.map((booking) =>
                     booking.booking_id === cancellationRequest.booking_id
-                      ? { ...booking, cancellation_status: "pending" }
+                      ? { ...booking, ...saved, cancellation_status: "pending" }
                       : booking,
                   ),
                 );
@@ -2260,11 +2332,38 @@ export default function HotelPage() {
                 </dd>
               </div>
             </dl>
+            <CancellationReasonFields />
             <p className="muted">
               Your booking stays active while the request is reviewed.
             </p>
             <button className="button" disabled={busy}>
               {busy ? "Sending request…" : "Send request"}
+            </button>
+          </form>
+        </Dialog>
+      )}
+      {approval && (
+        <Dialog
+          title="Approve cancellation"
+          onClose={() => {
+            if (!busy) {
+              setApproval(null);
+              setError("");
+            }
+          }}
+        >
+          <form
+            className="stack"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void approveCancellation(approval.booking_id);
+            }}
+          >
+            {error && <p className="notice error" role="alert">{error}</p>}
+            <CancellationRefundPreview booking={approval} />
+            <CancellationDetails request={approval} />
+            <button className="button" disabled={busy}>
+              Approve cancellation
             </button>
           </form>
         </Dialog>
@@ -2300,6 +2399,13 @@ export default function HotelPage() {
               Cancel booking {pendingCancellation.booking_id} and release the
               room?
             </p>
+            {pendingCancellation.cancellation_status && (
+              <div>
+                <strong>Cancellation request {cancellationRequestLabel(pendingCancellation)}</strong>
+                <CancellationDetails request={pendingCancellation} />
+                <CancellationRefundPreview booking={pendingCancellation} />
+              </div>
+            )}
             <button className="button" disabled={busy}>
               Cancel booking
             </button>
@@ -2337,6 +2443,12 @@ export default function HotelPage() {
             {error && (
               <div className="notice error" role="alert">
                 {error}
+              </div>
+            )}
+            {edit.cancellation_status && (
+              <div>
+                <strong>Cancellation request {cancellationRequestLabel(edit)}</strong>
+                <CancellationDetails request={edit} />
               </div>
             )}
             <label>
@@ -2409,6 +2521,9 @@ export default function HotelPage() {
               The booked rate of {money(edit.booked_rate)} / night is kept.
               Cancellation and completion are final.
             </p>
+            {edit.status === "cancelled" && edit.cancellation_status === "pending" && (
+              <CancellationRefundPreview booking={edit} />
+            )}
             <button className="button" disabled={busy}>
               Save changes
             </button>

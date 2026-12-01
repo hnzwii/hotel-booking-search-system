@@ -1,4 +1,5 @@
 import { paymentCancellationBlock } from "@/lib/payment-availability";
+import type { CancellationReason } from "@/lib/cancellation-reasons";
 
 export type User = {
   account_id: string;
@@ -26,11 +27,20 @@ export type Room = {
 const cancellationLabels = {
   pending: "Pending",
   approved: "Approved",
-  rejected: "Rejected",
+  rejected: "Declined",
   closed: "Closed — stay already started or completed",
+};
+export type CancellationPayment = {
+  status: "paid" | "refunded";
+  method: "card" | "kaspi_qr";
+  amount: string;
+  refund_status: "pending" | "failed" | "demo_completed" | "issued" | null;
 };
 export type Booking = {
   cancellation_status: keyof typeof cancellationLabels | null;
+  cancellation_reason?: CancellationReason | null;
+  cancellation_details?: string | null;
+  cancellation_payment?: CancellationPayment | null;
   checked_in_at: string | null;
   checked_out_at: string | null;
   booking_id: string;
@@ -48,6 +58,7 @@ export type Booking = {
   type_name: string;
   full_name?: string;
   email?: string;
+  phone?: string | null;
   total?: string;
 };
 export function cancellationRequestLabel(booking: Booking) {

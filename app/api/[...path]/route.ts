@@ -1,4 +1,9 @@
 import { staffRequest } from "@/lib/server/staff";
+import {
+  cancellationPaymentJoin,
+  markCancellationRefundPending,
+  simulateCancellationRefund,
+} from "@/lib/server/cancellation-refunds";
 import { finishAccountLink, sendAccountLink } from "@/lib/server/account-email";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
@@ -30,6 +35,7 @@ import {
 } from "@/lib/server/auth";
 import { hashPassword, verifyPassword } from "@/lib/server/password";
 import {
+  cancellationRequestFields,
   checkDates,
   dateValue,
   guestFields,
@@ -374,12 +380,22 @@ async function handle(
       return json({
         requests: (
           await pool.query(
-            `SELECT b.booking_id, b.check_in::text, b.check_out::text, g.full_name, r.room_number
+            `SELECT b.booking_id, b.check_in::text, b.check_out::text, g.full_name, g.email, g.phone,
+                r.room_number, b.cancellation_reason, b.cancellation_details, cp.cancellation_payment
          FROM bookings b JOIN guests g USING(guest_id) JOIN rooms r USING(room_id)
+         ${cancellationPaymentJoin("$1")}
          WHERE b.cancellation_status='pending' ORDER BY b.cancellation_requested_at, b.booking_id`,
+            [demoPaymentConfirmationEnabled(url)],
           )
         ).rows,
       });
+    }
+    if (/^cancellations\/[^/]+\/demo-refund$/.test(path) && method === "POST") {
+      if (!demoPaymentConfirmationEnabled(url))
+        throw new HttpError(404, "Not found");
+      await requireUser(["reception", "manager", "admin"]);
+      const id = z.string().max(12).parse(path.split("/")[1]);
+      return json(await simulateCancellationRefund(actor, id, await body()));
     }
     if (
       /^cancellations\/[^/]+$/.test(path) &&
@@ -387,18 +403,23 @@ async function handle(
     ) {
       await requireUser(method === "POST" ? ["guest"] : ["reception"]);
       const id = z.string().max(12).parse(path.split("/")[1]);
+      const submission =
+        method === "POST" ? cancellationRequestFields.safeParse(await body()) : null;
+      if (submission && !submission.success)
+        throw new HttpError(400, submission.error.issues[0].message);
       const status =
-        method === "POST"
+        submission
           ? "pending"
           : z
               .object({
-                decision: z.enum(["approved", "rejected"]),
+                decision: z.literal("approved"),
               })
               .parse(await body()).decision;
-      await transaction(async (db) => {
+      const saved = await transaction(async (db) => {
         const booking = (
           await db.query(
-            "SELECT guest_id,status,checked_in_at,cancellation_status FROM bookings WHERE booking_id=$1 FOR UPDATE",
+            `SELECT guest_id,status,checked_in_at,cancellation_status,
+               cancellation_reason,cancellation_details FROM bookings WHERE booking_id=$1 FOR UPDATE`,
             [id],
           )
         ).rows[0];
@@ -407,31 +428,41 @@ async function handle(
           (actor.role === "guest" && booking.guest_id !== actor.guest_id)
         )
           throw new HttpError(404, "Booking not found");
-        if (booking.cancellation_status === status) return;
+        if (booking.cancellation_status === status)
+          return {
+            cancellation_reason: booking.cancellation_reason,
+            cancellation_details: booking.cancellation_details,
+          };
         if (
           !["confirmed", "pending"].includes(booking.status) ||
           booking.checked_in_at
         )
           throw new HttpError(409, "This stay can no longer be cancelled");
-        if (status === "pending") {
+        if (submission) {
           if (booking.cancellation_status)
             throw new HttpError(409, "This request has already been reviewed");
           await db.query(
-            "UPDATE bookings SET cancellation_status='pending', cancellation_requested_at=now() WHERE booking_id=$1",
-            [id],
+            `UPDATE bookings SET cancellation_status='pending', cancellation_requested_at=now(),
+              cancellation_reason=$2,cancellation_details=$3 WHERE booking_id=$1`,
+            [id, submission.data.reason, submission.data.additionalDetails],
           );
         } else {
           if (booking.cancellation_status !== "pending")
             throw new HttpError(409, "No pending request for this booking");
           await db.query(
-            `UPDATE bookings SET cancellation_status=$2,
-            status=CASE WHEN $2='approved' THEN 'cancelled' ELSE status END WHERE booking_id=$1`,
-            [id, status],
+            "UPDATE bookings SET cancellation_status='approved',status='cancelled' WHERE booking_id=$1",
+            [id],
           );
+          await markCancellationRefundPending(db, id);
         }
         await audit(db, actor, "cancellation." + status, id);
+        if (submission)
+          return {
+            cancellation_reason: submission.data.reason,
+            cancellation_details: submission.data.additionalDetails,
+          };
       });
-      return json({ ok: true });
+      return json({ ok: true, ...(submission ? saved : {}) });
     }
     if (path === "bookings" && method === "POST") {
       await requireUser(bookingRoles);
@@ -472,11 +503,20 @@ async function handle(
         actor.role === "guest"
           ? "b.created_at DESC"
           : "b.check_in DESC,b.created_at DESC";
+      const demoRefundEnabled = demoPaymentConfirmationEnabled(url);
       const { rows: bookings } = await pool.query<StayState>(
-        `SELECT b.*,b.check_in::text,b.check_out::text,g.full_name,g.email,r.room_number,r.floor,r.type_code,t.type_name,(b.check_out-b.check_in)*b.booked_rate AS total FROM bookings b JOIN guests g USING(guest_id) JOIN rooms r USING(room_id) JOIN room_types t USING(type_code) WHERE ($1::text IS NULL OR b.guest_id=$1) AND ($2::date IS NULL OR (b.check_in=$2 AND b.status IN ('pending','confirmed'))) ORDER BY ${sort},b.booking_id DESC`,
-        [actor.role === "guest" ? actor.guest_id : null, arrival],
+        `SELECT b.*,b.check_in::text,b.check_out::text,g.full_name,g.email,r.room_number,r.floor,r.type_code,t.type_name,
+                (b.check_out-b.check_in)*b.booked_rate AS total,cp.cancellation_payment,
+                CASE WHEN $1::text IS NULL AND b.cancellation_status='pending' THEN g.phone END AS phone
+         FROM bookings b JOIN guests g USING(guest_id) JOIN rooms r USING(room_id) JOIN room_types t USING(type_code)
+         ${cancellationPaymentJoin("$3")}
+         WHERE ($1::text IS NULL OR b.guest_id=$1)
+           AND ($2::date IS NULL OR (b.check_in=$2 AND b.status IN ('pending','confirmed')))
+         ORDER BY ${sort},b.booking_id DESC`,
+        [actor.role === "guest" ? actor.guest_id : null, arrival, demoRefundEnabled],
       );
-      if (actor.role !== "guest") return json({ bookings });
+      if (actor.role !== "guest")
+        return json({ bookings, demoRefundEnabled });
       const today = hotelToday();
       return json({
         bookings: bookings.map((booking) =>
@@ -514,6 +554,8 @@ async function handle(
             "UPDATE bookings SET status='cancelled' WHERE booking_id=$1",
             [id],
           );
+          if (old.cancellation_status === "pending")
+            await markCancellationRefundPending(db, id);
           await audit(db, actor, "booking.update", id);
           return;
         }
@@ -564,6 +606,8 @@ async function handle(
             id,
           ],
         );
+        if (data.status === "cancelled" && old.cancellation_status === "pending")
+          await markCancellationRefundPending(db, id);
         await audit(db, actor, "booking.update", id);
       });
       return json({ ok: true });

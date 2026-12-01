@@ -1051,6 +1051,8 @@ await test("reception reviews guest cancellation requests and only approval rele
   await stranger.login("guest");
   const desk = new Browser();
   await desk.login("reception");
+  const administrator = new Browser();
+  await administrator.login("admin");
   for (const decision of ["approved", "rejected"] as const) {
     const dates = stay(decision === "approved" ? 150 : 160);
     const available = async () => {
@@ -1068,33 +1070,82 @@ await test("reception reviews guest cancellation requests and only approval rele
     assert.equal(created.status, 201);
     const id = created.data.booking.booking_id;
     const endpoint = "cancellations/" + id;
+    const submission =
+      decision === "approved"
+        ? { reason: "change_of_plans" }
+        : { reason: "other", additionalDetails: "  Travel dates changed.  " };
+    const expectedDetails = {
+      cancellation_reason: submission.reason,
+      cancellation_details: submission.additionalDetails?.trim() ?? null,
+    };
     if (decision === "rejected")
       await pool.query(
         "UPDATE bookings SET status='confirmed' WHERE booking_id=$1",
         [id],
       );
     assert.equal((await owner.call("cancellations")).status, 403);
-    assert.equal((await stranger.call(endpoint, "POST")).status, 404);
+    assert.equal((await stranger.call(endpoint, "POST", submission)).status, 404);
     assert.equal(
       (await owner.call(endpoint, "PATCH", { decision })).status,
       403,
     );
     assert.equal(
-      (await desk.call(endpoint, "PATCH", { decision })).status,
+      (await desk.call(endpoint, "PATCH", { decision: "approved" })).status,
       409,
     );
+    for (const invalid of [
+      {},
+      { reason: "unknown" },
+      { reason: "other" },
+      { reason: "other", additionalDetails: "  \n " },
+      { reason: "change_of_plans", additionalDetails: 42 },
+      { reason: "change_of_plans", additionalDetails: "x".repeat(501) },
+      { reason: "change_of_plans", additionalDetails: "text\0" },
+    ]) {
+      assert.equal((await owner.call(endpoint, "POST", invalid)).status, 400);
+    }
     for (const result of await Promise.all([
-      owner.call(endpoint, "POST"),
-      owner.call(endpoint, "POST"),
-    ]))
+      owner.call(endpoint, "POST", submission),
+      owner.call(endpoint, "POST", submission),
+    ])) {
       assert.equal(result.status, 200);
-    const queue = () => desk.call("cancellations");
-    assert.equal(
-      (await queue()).data.requests.filter(
-        (b: { booking_id: string }) => b.booking_id === id,
-      ).length,
-      1,
+      assert.deepEqual(result.data, { ok: true, ...expectedDetails });
+    }
+    assert.deepEqual(
+      (await owner.call(endpoint, "POST", { reason: "booked_by_mistake" })).data,
+      { ok: true, ...expectedDetails },
     );
+    const queue = () => desk.call("cancellations");
+    const requestRows = (await queue()).data.requests.filter(
+      (b: { booking_id: string }) => b.booking_id === id,
+    );
+    assert.equal(requestRows.length, 1);
+    for (const record of [
+      requestRows[0],
+      ...(await Promise.all([owner, desk, manager, administrator].map(async (browser) =>
+        (await browser.call("bookings")).data.bookings.find(
+          (b: { booking_id: string }) => b.booking_id === id,
+        ),
+      ))),
+    ]) {
+      assert.equal(record.cancellation_reason, expectedDetails.cancellation_reason);
+      assert.equal(record.cancellation_details, expectedDetails.cancellation_details);
+    }
+    assert.ok(!(await stranger.call("bookings")).data.bookings.some(
+      (b: { booking_id: string }) => b.booking_id === id,
+    ));
+    for (const limited of [manager, administrator, housekeeping, steward]) {
+      assert.equal((await limited.call("cancellations")).status, 403);
+      assert.equal((await limited.call(endpoint, "PATCH", { decision })).status, 403);
+    }
+    if (decision === "rejected") {
+      const row = (await housekeeping.call("bookings")).data.bookings.find(
+        (b: { booking_id: string }) => b.booking_id === id,
+      );
+      assert.ok(row);
+      assert.ok(!Object.hasOwn(row, "cancellation_reason"));
+      assert.ok(!Object.hasOwn(row, "cancellation_details"));
+    }
     const pending = (await owner.call("bookings")).data.bookings.find(
       (b: { booking_id: string }) => b.booking_id === id,
     );
@@ -1105,21 +1156,20 @@ await test("reception reviews guest cancellation requests and only approval rele
     );
     assert.equal(await available(), before - 1);
     assert.equal(
-      (await desk.call(endpoint, "PATCH", { decision })).status,
-      200,
+      (await desk.call(endpoint, "PATCH", { decision: "rejected" })).status,
+      400,
     );
-    assert.equal(
-      (await desk.call(endpoint, "PATCH", { decision })).status,
-      200,
-    );
-    assert.equal(
-      (
-        await desk.call(endpoint, "PATCH", {
-          decision: decision === "approved" ? "rejected" : "approved",
-        })
-      ).status,
-      409,
-    );
+    if (decision === "rejected") {
+      // Retain coverage for decisions stored before the Decline action was removed.
+      await pool.query(
+        "UPDATE bookings SET cancellation_status='rejected' WHERE booking_id=$1",
+        [id],
+      );
+      assert.equal((await desk.call(endpoint, "PATCH", { decision: "approved" })).status, 409);
+    } else {
+      for (let attempt = 0; attempt < 2; attempt++)
+        assert.equal((await desk.call(endpoint, "PATCH", { decision })).status, 200);
+    }
     assert.ok(
       !(await queue()).data.requests.some(
         (b: { booking_id: string }) => b.booking_id === id,
@@ -1129,6 +1179,9 @@ await test("reception reviews guest cancellation requests and only approval rele
       (b: { booking_id: string }) => b.booking_id === id,
     );
     assert.equal(mine.cancellation_status, decision);
+    assert.equal(mine.cancellation_reason, expectedDetails.cancellation_reason);
+    assert.equal(mine.cancellation_details, expectedDetails.cancellation_details);
+    assert.equal(mine.cancellation_payment, null);
     assert.equal(mine.room_number, null);
     assert.equal(mine.floor, null);
     assert.equal(
@@ -1334,7 +1387,7 @@ await test("guest bookings are newest first and demo confirmation is atomic and 
     200,
   );
 });
-await test("pending cancellation blocks payment start and confirmation until declined", async () => {
+await test("pending cancellation blocks payment and preserves legacy declined behavior", async () => {
   for (const decision of ["rejected", "approved"] as const) {
     const created = await guest.call(
       "bookings",
@@ -1358,7 +1411,10 @@ await test("pending cancellation blocks payment start and confirmation until dec
         method: "card",
       });
 
-    assert.equal((await guest.call("cancellations/" + id, "POST")).status, 200);
+    assert.equal(
+      (await guest.call("cancellations/" + id, "POST", { reason: "change_of_plans" })).status,
+      200,
+    );
     const message = /temporarily unavailable.*cancellation request is pending/;
     for (const result of [await start("kaspi_qr"), await confirm()]) {
       assert.equal(result.status, 409);
@@ -1372,15 +1428,24 @@ await test("pending cancellation blocks payment start and confirmation until dec
     assert.equal(pending.payments[0].method, "card");
 
     assert.equal(
-      (await reception.call("cancellations/" + id, "PATCH", { decision })).status,
-      200,
+      (await reception.call("cancellations/" + id, "PATCH", { decision: "rejected" })).status,
+      400,
     );
+    assert.equal((await confirm()).status, 409);
     if (decision === "rejected") {
+      await pool.query(
+        "UPDATE bookings SET cancellation_status='rejected' WHERE booking_id=$1",
+        [id],
+      );
       assert.equal((await details()).data.paymentBlock, null);
       assert.equal((await start("card")).data.payment.payment_id, paymentId);
       assert.equal((await confirm()).status, 200);
       assert.equal((await details()).data.payments[0].status, "paid");
     } else {
+      assert.equal(
+        (await reception.call("cancellations/" + id, "PATCH", { decision })).status,
+        200,
+      );
       assert.match((await details()).data.paymentBlock, /booking was cancelled/);
       assert.equal((await start("card")).status, 409);
       assert.equal((await confirm()).status, 409);
@@ -1539,6 +1604,83 @@ await test("the guest sees the Deluxe room assigned at reception throughout the 
   ).rows[0];
   assert.equal(saved.room_id, target.room_id);
   assert.equal(saved.checked_in_at.toISOString(), current.checked_in_at);
+});
+await test("cancellation refunds use the paid amount and persist demo outcomes once", async () => {
+  const owner = new Browser();
+  const administrator = new Browser();
+  await owner.register("Refund Guest");
+  await administrator.login("admin");
+  await owner.call("profile", "PATCH", { phone: "+7 700 123 45 67" });
+
+  for (const method of ["card", "kaspi_qr"] as const) {
+    const booking = await owner.call(
+      "bookings", "POST", stay(method === "card" ? 215 : 225), randomUUID(),
+    );
+    assert.equal(booking.status, 201);
+    const id = booking.data.booking.booking_id;
+    const payment = await owner.call("payments", "POST", { bookingId: id, method });
+    assert.equal(payment.status, 201);
+    const { payment_id, amount } = payment.data.payment;
+    assert.equal((await owner.call(`payments/${payment_id}/demo-confirm`, "POST", { method })).status, 200);
+    const path = "cancellations/" + id;
+    const refund = path + "/demo-refund";
+    const report = async (browser: Browser) => {
+      const result = await browser.call("bookings");
+      assert.equal(result.status, 200);
+      return result.data.bookings.find((b: { booking_id: string }) => b.booking_id === id);
+    };
+
+    assert.equal((await owner.call(path, "POST", { reason: "change_of_plans" })).status, 200);
+    const queue = (await reception.call("cancellations")).data.requests.find(
+      (b: { booking_id: string }) => b.booking_id === id,
+    );
+    assert.equal(queue.email, "refund-guest@example.test");
+    assert.equal(queue.phone, "+7 700 123 45 67");
+    assert.deepEqual(queue.cancellation_payment, { status: "paid", amount, method, refund_status: null });
+    assert.equal((await reception.call(refund, "POST", { outcome: "complete" })).status, 409);
+    assert.equal((await owner.call(refund, "POST", { outcome: "complete" })).status, 403);
+    assert.equal((await housekeeping.call(refund, "POST", { outcome: "complete" })).status, 403);
+    assert.equal((await report(owner)).phone, null);
+
+    // Staff with booking management access may approve by cancelling in Bookings.
+    const approve = () => reception.call(path, "PATCH", { decision: "approved" });
+    if (method === "card") {
+      for (const result of await Promise.all([approve(), approve()]))
+        assert.equal(result.status, 200);
+    } else {
+      assert.equal((await manager.call(`bookings/${id}`, "PATCH", { status: "cancelled" })).status, 200);
+    }
+    for (const role of [owner, reception, manager, administrator]) {
+      const saved = await report(role);
+      assert.equal(saved.status, "cancelled");
+      assert.equal(saved.cancellation_status, "approved");
+      assert.deepEqual(saved.cancellation_payment, { status: "paid", amount, method, refund_status: "pending" });
+    }
+    assert.equal((await report(guest)), undefined);
+
+    if (method === "card") {
+      const failed = await reception.call(refund, "POST", { outcome: "fail" });
+      assert.deepEqual(failed, { status: 200, data: { refundStatus: "failed" } });
+      assert.equal((await approve()).status, 200);
+      assert.equal((await report(administrator)).cancellation_payment.refund_status, "failed");
+    }
+    for (const result of await Promise.all([
+      reception.call(refund, "POST", { outcome: "complete" }),
+      administrator.call(refund, "POST", { outcome: "complete" }),
+    ])) {
+      assert.deepEqual(result, { status: 200, data: { refundStatus: "demo_completed" } });
+    }
+    assert.equal((await reception.call(refund, "POST", { outcome: "fail" })).data.refundStatus, "demo_completed");
+    assert.equal((await approve()).status, 200);
+    assert.deepEqual((await report(owner)).cancellation_payment, {
+      status: "paid", amount, method, refund_status: "demo_completed",
+    });
+    assert.equal((await pool.query(
+      "SELECT count(*)::int AS n FROM audit_log WHERE action='refund.demo_complete' AND entity_id=$1",
+      [payment_id],
+    )).rows[0].n, 1);
+    assert.equal((await owner.call("payments?bookingId=" + id)).data.payments.length, 1);
+  }
 });
 await pool.end();
 await new Promise<void>((resolve) => smtp.close(resolve));

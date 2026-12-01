@@ -136,7 +136,8 @@ export async function getPayments(actor: Actor, bookingId: string | null) {
   const id = paymentFields.shape.bookingId.nullable().parse(bookingId);
   const [payments, booking] = await Promise.all([
     pool.query(
-      `SELECT p.* FROM payments p JOIN bookings b USING (booking_id)
+      `SELECT p.payment_id,p.booking_id,p.amount,p.method,p.status,p.created_at,p.updated_at
+       FROM payments p JOIN bookings b USING (booking_id)
        WHERE ($1::text <> 'guest' OR b.guest_id = $2)
          AND ($3::text IS NULL OR p.booking_id = $3)
        ORDER BY p.created_at DESC`,
@@ -160,7 +161,8 @@ export async function getPayments(actor: Actor, bookingId: string | null) {
 export async function getPayment(actor: Actor, paymentId: string) {
   const payment = (
     await pool.query(
-      `SELECT p.* FROM payments p JOIN bookings b USING (booking_id)
+      `SELECT p.payment_id,p.booking_id,p.amount,p.method,p.status,p.created_at,p.updated_at
+       FROM payments p JOIN bookings b USING (booking_id)
        WHERE p.payment_id = $1 AND ($2::text <> 'guest' OR b.guest_id = $3)`,
       [z.uuid().parse(paymentId), actor.role, actor.guest_id],
     )

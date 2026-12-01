@@ -403,6 +403,16 @@ td small {
   max-width: 220px;
   overflow-wrap: anywhere;
 }
+.cancellation-details {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.cancellation-comment {
+  white-space: pre-wrap;
+}
+.cancellation-refund {
+  margin-top: 6px;
+}
 .table-actions {
   display: flex;
   gap: 14px;
