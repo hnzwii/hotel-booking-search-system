@@ -1,13 +1,14 @@
-import { DataTable } from "./data-table";
+import { DataTable, SortableHeader } from "./data-table";
 import { useEffect, useState, type ReactNode, type FormEvent } from "react";
-import { isCurrentStay } from "@/lib/stays";
-import { CancellationDetails } from "./cancellation-details";
+import { emptyStayDates, isCurrentStay, overlapsStayDates } from "@/lib/stays";
+import { BookingStatusBadge, GuestCancellation, GuestCancellationSummary } from "./cancellation-details";
+import { StayDateFilter } from "./stay-date-filter";
 import {
   api,
   bookingStatusLabel,
   cancellationRequestLabel,
   dateLabel,
-  statuses,
+  dateTimeLabel,
   type Booking,
 } from "./types";
 
@@ -28,11 +29,6 @@ function profileDetails(profile: Profile | null) {
     phone: profile?.phone ?? "",
   };
 }
-
-const stayDate = new Intl.DateTimeFormat("en-GB", {
-  dateStyle: "medium",
-  timeZone: "UTC",
-});
 
 export function GuestProfile({
   email,
@@ -56,6 +52,7 @@ export function GuestProfile({
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState("");
+  const [stayDates, setStayDates] = useState(emptyStayDates);
   const contactEmail = profile?.email.trim();
   const namesRequired = Boolean(
     profile?.first_name || details.firstName || details.lastName,
@@ -78,13 +75,6 @@ export function GuestProfile({
     booking.status === "cancelled" ||
     booking.check_out <= today;
   const history = bookings?.filter(isHistoryBooking);
-  const otherCancellationBookings = bookings?.filter(
-    (booking) =>
-      booking.cancellation_status &&
-      booking.booking_id !== upcoming?.booking_id &&
-      !hasCurrentRoom(booking) &&
-      !isHistoryBooking(booking),
-  );
 
   useEffect(() => {
     let active = true;
@@ -285,11 +275,7 @@ export function GuestProfile({
                   <dt>Checked in at</dt>
                   <dd>
                     <time dateTime={booking.checked_in_at}>
-                      {new Date(booking.checked_in_at).toLocaleString("en-GB", {
-                        dateStyle: "medium",
-                        timeStyle: "short",
-                        timeZone: hotelTimeZone,
-                      })}
+                      {dateTimeLabel(booking.checked_in_at, hotelTimeZone)}
                     </time>
                   </dd>
                 </div>
@@ -302,7 +288,7 @@ export function GuestProfile({
                 <dt>Check-in</dt>
                 <dd>
                   <time dateTime={booking.check_in}>
-                    {dateLabel(booking.check_in, true)}
+                    {dateLabel(booking.check_in)}
                   </time>
                 </dd>
               </div>
@@ -310,7 +296,7 @@ export function GuestProfile({
                 <dt>Check-out</dt>
                 <dd>
                   <time dateTime={booking.check_out}>
-                    {dateLabel(booking.check_out, true)}
+                    {dateLabel(booking.check_out)}
                   </time>
                 </dd>
               </div>
@@ -325,10 +311,7 @@ export function GuestProfile({
               {booking.cancellation_status && (
                 <div>
                   <dt>Cancellation request</dt>
-                  <dd>
-                    {cancellationRequestLabel(booking)}
-                    <CancellationDetails request={booking} />
-                  </dd>
+                  <dd><GuestCancellation booking={booking} /></dd>
                 </div>
               )}
             </dl>
@@ -347,7 +330,7 @@ export function GuestProfile({
                   <dt>Check-in</dt>
                   <dd>
                     <time dateTime={upcoming.check_in}>
-                      {stayDate.format(new Date(upcoming.check_in))}
+                      {dateLabel(upcoming.check_in)}
                     </time>
                   </dd>
                 </div>
@@ -356,7 +339,7 @@ export function GuestProfile({
                     <dt>Check-out</dt>
                     <dd>
                       <time dateTime={upcoming.check_out}>
-                        {stayDate.format(new Date(upcoming.check_out))}
+                        {dateLabel(upcoming.check_out)}
                       </time>
                     </dd>
                   </div>
@@ -375,24 +358,13 @@ export function GuestProfile({
                     </span>
                   </dd>
                 </div>
-                <div>
-                  <dt>Cancellation request</dt>
-                  <dd>
-                    {cancellationRequestLabel(upcoming)}
-                    {upcoming.cancellation_status && <CancellationDetails request={upcoming} />}
-                  </dd>
-                </div>
+                {upcoming.cancellation_status && (
+                  <div>
+                    <dt>Cancellation request</dt>
+                    <dd><GuestCancellation booking={upcoming} /></dd>
+                  </div>
+                )}
               </dl>
-              <a
-                className="text-button"
-                href="#my-bookings"
-                onClick={(event) => {
-                  event.preventDefault();
-                  onViewBookings();
-                }}
-              >
-                View my bookings
-              </a>
             </>
           ) : (
             <>
@@ -413,6 +385,9 @@ export function GuestProfile({
         aria-labelledby="booking-history"
       >
         <h2 id="booking-history">Booking history</h2>
+        <button type="button" className="text-button" onClick={onViewBookings}>
+          View all bookings
+        </button>
         {loading ? (
           <p role="status" className="muted">
             Loading booking history…
@@ -424,28 +399,39 @@ export function GuestProfile({
         ) : history.length === 0 ? (
           <p className="muted">No past or cancelled bookings.</p>
         ) : (
+          <>
+          <StayDateFilter dates={stayDates} onChange={setStayDates} />
           <DataTable
             label="Booking history"
-            rows={history}
+            rows={history.filter((booking) => overlapsStayDates(booking, stayDates))}
+            emptyMessage="No history matches these stay dates."
+            sortValues={{
+              "Room type": (b) => b.type_name,
+              "Check-in": (b) => Date.parse(b.check_in),
+              "Check-out": (b) => Date.parse(b.check_out),
+              "Booking status": bookingStatusLabel,
+              "Cancellation request": cancellationRequestLabel,
+            }}
             searchValues={(b) => [
+              b.booking_id,
               b.type_name,
               b.check_in,
               b.check_out,
-              dateLabel(b.check_in, true),
-              dateLabel(b.check_out, true),
+              dateLabel(b.check_in),
+              dateLabel(b.check_out),
             ]}
             filters={{
               "Room type": (b) => b.type_name,
-              Status: (b) => statuses[b.status],
+              Status: bookingStatusLabel,
               "Cancellation request": cancellationRequestLabel,
             }}
             header={
               <tr>
-                <th scope="col">Room type</th>
-                <th scope="col">Check-in</th>
-                <th scope="col">Check-out</th>
-                <th scope="col">Booking status</th>
-                <th scope="col">Cancellation request</th>
+                <SortableHeader column="Room type" />
+                <SortableHeader column="Check-in" />
+                <SortableHeader column="Check-out" />
+                <SortableHeader column="Booking status" />
+                <SortableHeader column="Cancellation request" />
               </tr>
             }
           >
@@ -454,49 +440,31 @@ export function GuestProfile({
                 <td>{booking.type_name}</td>
                 <td>
                   <time dateTime={booking.check_in}>
-                    {dateLabel(booking.check_in, true)}
+                    {dateLabel(booking.check_in)}
                   </time>
                 </td>
                 <td>
                   <time dateTime={booking.check_out}>
-                    {dateLabel(booking.check_out, true)}
+                    {dateLabel(booking.check_out)}
                   </time>
                 </td>
                 <td>
-                  <span className={`badge ${booking.status}`}>
-                    {statuses[booking.status]}
-                  </span>
+                  <BookingStatusBadge booking={booking} />
                 </td>
                 <td>
-                  {cancellationRequestLabel(booking)}
-                  {booking.cancellation_status && (
-                    <CancellationDetails request={booking} />
-                  )}
+                  {booking.cancellation_status ? (
+                    <div className="history-cancellation">
+                      <GuestCancellationSummary booking={booking} />
+                      <GuestCancellation booking={booking} />
+                    </div>
+                  ) : "—"}
                 </td>
               </tr>
             )}
           </DataTable>
+          </>
         )}
       </section>
-      {otherCancellationBookings && otherCancellationBookings.length > 0 && (
-        <section className="panel profile-history">
-          <h2>Cancellation requests</h2>
-          <dl className="profile-details">
-            {otherCancellationBookings.map((booking) => (
-              <div key={booking.booking_id}>
-                <dt>
-                  {booking.booking_id} · {dateLabel(booking.check_in, true)} –{" "}
-                  {dateLabel(booking.check_out, true)}
-                </dt>
-                <dd>
-                  Cancellation request: {cancellationRequestLabel(booking)}
-                  <CancellationDetails request={booking} />
-                </dd>
-              </div>
-            ))}
-          </dl>
-        </section>
-      )}
     </div>
   );
 }

@@ -239,8 +239,8 @@ export function PaymentDialog({
         <div>
           <p>Booking {booking.booking_id}</p>
           <p>
-            {booking.type_name} · {dateLabel(booking.check_in, true)} –{" "}
-            {dateLabel(booking.check_out, true)}
+            {booking.type_name} · {dateLabel(booking.check_in)} –{" "}
+            {dateLabel(booking.check_out)}
           </p>
           <strong>
             {total === undefined ? "Total unavailable" : money(total)}

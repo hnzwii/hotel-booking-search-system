@@ -24,7 +24,7 @@ export type Room = {
   type_code: string;
   operational_status: "ready" | "maintenance";
 };
-const cancellationLabels = {
+export const cancellationLabels = {
   pending: "Pending",
   approved: "Approved",
   rejected: "Declined",
@@ -41,9 +41,11 @@ export type Booking = {
   cancellation_reason?: CancellationReason | null;
   cancellation_details?: string | null;
   cancellation_payment?: CancellationPayment | null;
+  has_paid_payment?: boolean | null;
   checked_in_at: string | null;
   checked_out_at: string | null;
   booking_id: string;
+  created_at: string;
   guest_id: string;
   room_id: number | null;
   check_in: string;
@@ -61,7 +63,7 @@ export type Booking = {
   phone?: string | null;
   total?: string;
 };
-export function cancellationRequestLabel(booking: Booking) {
+export function cancellationRequestLabel(booking: Pick<Booking, "cancellation_status">) {
   return booking.cancellation_status
     ? cancellationLabels[booking.cancellation_status]
     : "None";
@@ -83,7 +85,9 @@ export type Guest = {
   guest_id: string;
   full_name: string;
   email: string;
+  phone?: string | null;
   correction_allowed: boolean;
+  correction_authorizable?: boolean;
 };
 export type Quality = {
   duplicates: { email: string; count: number }[];
@@ -101,13 +105,25 @@ export const money = (value: string | number) =>
     currency: "KZT",
     maximumFractionDigits: 2,
   }).format(Number(value));
-export const dateLabel = (value: string, includeYear = false) =>
-  new Intl.DateTimeFormat("en-GB", {
-    day: "numeric",
-    month: "short",
-    year: includeYear ? "numeric" : undefined,
-    timeZone: "UTC",
-  }).format(new Date(value.slice(0, 10) + "T00:00:00Z"));
+export function dateLabel(value: string) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
+  return match ? `${match[3]}/${match[2]}/${match[1]}` : "";
+}
+
+export function dateTimeLabel(value: string, timeZone: string) {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: timeZone || "UTC",
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(new Date(value));
+  const values = Object.fromEntries(parts.map(({ type, value }) => [type, value]));
+  return `${values.day}/${values.month}/${values.year} · ${values.hour}:${values.minute}:${values.second}`;
+}
 export const roles = {
   admin: "Administrator",
   guest: "Guest",

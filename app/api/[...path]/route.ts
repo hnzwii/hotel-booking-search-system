@@ -49,6 +49,9 @@ import {
 } from "@/lib/server/validation";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+const managedGuestEditAction = "guest.correct_managed";
+const correctionGrantAction = "guest.authorize_correction";
+const correctionWorkflowActions = [managedGuestEditAction, correctionGrantAction];
 const credentials = z.object({
   email: z
     .email()
@@ -186,6 +189,30 @@ async function handle(
     if (path === "logout" && method === "POST") {
       await endSession();
       return json({ ok: true });
+    }
+    if (path === "room-catalog" && method === "GET") {
+      const bookingId = url.searchParams.get("bookingId");
+      let guestId: string | null = null;
+      if (bookingId !== null) {
+        z.string().min(1).max(12).parse(bookingId);
+        const guest = await requireUser(["guest"]);
+        guestId = guest.guest_id;
+      }
+      const { rows: types } = await pool.query(
+        `SELECT t.type_code,t.type_name,t.capacity,t.base_rate,t.is_active,t.description,
+                t.size_m2,t.bed_type,t.view_type,t.amenities,t.photos
+         FROM room_types t
+         WHERE ($1::text IS NULL AND t.is_active)
+            OR ($1::text IS NOT NULL AND EXISTS (
+              SELECT 1 FROM bookings b JOIN rooms r USING(room_id)
+              WHERE b.booking_id=$1 AND b.guest_id=$2 AND r.type_code=t.type_code
+            ))
+         ORDER BY t.base_rate,t.type_code`,
+        [bookingId, guestId],
+      );
+      if (bookingId !== null && !types.length)
+        throw new HttpError(404, "Booking not found");
+      return json({ types });
     }
     if (path === "availability" && method === "GET") {
       const data = stayFields
@@ -377,15 +404,20 @@ async function handle(
     }
     if (path === "cancellations" && method === "GET") {
       await requireUser(["reception"]);
+      const demoRefundEnabled = demoPaymentConfirmationEnabled(url);
       return json({
+        demoRefundEnabled,
         requests: (
           await pool.query(
-            `SELECT b.booking_id, b.check_in::text, b.check_out::text, g.full_name, g.email, g.phone,
-                r.room_number, b.cancellation_reason, b.cancellation_details, cp.cancellation_payment
+            `SELECT b.booking_id,b.guest_id,b.created_at,b.check_in::text,b.check_out::text,g.full_name,
+                r.room_number,b.cancellation_status,b.cancellation_reason,b.cancellation_details,cp.cancellation_payment,
+                CASE WHEN b.cancellation_status='pending' THEN g.email END AS email,
+                CASE WHEN b.cancellation_status='pending' THEN g.phone END AS phone
          FROM bookings b JOIN guests g USING(guest_id) JOIN rooms r USING(room_id)
          ${cancellationPaymentJoin("$1")}
-         WHERE b.cancellation_status='pending' ORDER BY b.cancellation_requested_at, b.booking_id`,
-            [demoPaymentConfirmationEnabled(url)],
+         WHERE b.cancellation_status IS NOT NULL AND ($2::boolean OR b.cancellation_status='pending')
+         ORDER BY b.cancellation_requested_at, b.booking_id`,
+            [demoRefundEnabled, url.searchParams.get("history") === "all"],
           )
         ).rows,
       });
@@ -494,7 +526,7 @@ async function handle(
         return json({
           bookings: (
             await pool.query(
-              `SELECT b.booking_id,r.room_number,r.floor,b.check_in::text,b.check_out::text,b.special_request,b.status FROM bookings b JOIN rooms r USING(room_id) WHERE b.status='confirmed' AND ($1::date IS NULL OR b.check_in=$1) ORDER BY b.check_in,r.room_number`,
+              `SELECT b.booking_id,b.created_at,r.room_number,r.floor,b.check_in::text,b.check_out::text,b.special_request,b.status FROM bookings b JOIN rooms r USING(room_id) WHERE b.status='confirmed' AND ($1::date IS NULL OR b.check_in=$1) ORDER BY b.check_in,r.room_number`,
               [arrival],
             )
           ).rows,
@@ -507,7 +539,10 @@ async function handle(
       const { rows: bookings } = await pool.query<StayState>(
         `SELECT b.*,b.check_in::text,b.check_out::text,g.full_name,g.email,r.room_number,r.floor,r.type_code,t.type_name,
                 (b.check_out-b.check_in)*b.booked_rate AS total,cp.cancellation_payment,
-                CASE WHEN $1::text IS NULL AND b.cancellation_status='pending' THEN g.phone END AS phone
+                CASE WHEN $1::text IS NULL AND b.cancellation_status='pending' THEN g.phone END AS phone,
+                CASE WHEN $1::text IS NOT NULL THEN EXISTS (
+                  SELECT 1 FROM payments p WHERE p.booking_id=b.booking_id AND p.status='paid'
+                ) END AS has_paid_payment
          FROM bookings b JOIN guests g USING(guest_id) JOIN rooms r USING(room_id) JOIN room_types t USING(type_code)
          ${cancellationPaymentJoin("$3")}
          WHERE ($1::text IS NULL OR b.guest_id=$1)
@@ -639,10 +674,23 @@ async function handle(
     }
     if (path === "guests" && method === "GET") {
       await requireUser(["admin", "reception", "manager", "steward"]);
+      const phoneField = actor.role === "steward" ? "" : ",g.phone";
+      const canAuthorize = actor.role === "admin" || actor.role === "manager";
       return json({
         guests: (
           await pool.query(
-            `SELECT g.guest_id,g.full_name,g.email,g.created_at,g.first_name,g.last_name,EXISTS(SELECT 1 FROM correction_permissions p WHERE p.guest_id=g.guest_id AND p.expires_at>now()) AS correction_allowed FROM guests g ORDER BY g.full_name`,
+            `SELECT g.guest_id,g.full_name,g.email,g.created_at,g.first_name,g.last_name,
+              EXISTS(SELECT 1 FROM correction_permissions p WHERE p.guest_id=g.guest_id AND p.expires_at>now()) AS correction_allowed
+              ${phoneField}
+              ${canAuthorize ? ",COALESCE(latest.action=$2,false) AS correction_authorizable" : ""}
+             FROM guests g
+             ${canAuthorize ? `LEFT JOIN (
+               SELECT DISTINCT ON (entity_id) entity_id,action
+               FROM audit_log WHERE action=ANY($1::text[])
+               ORDER BY entity_id,id DESC
+             ) latest ON latest.entity_id=g.guest_id` : ""}
+             ORDER BY g.full_name`,
+            canAuthorize ? [correctionWorkflowActions, managedGuestEditAction] : [],
           )
         ).rows,
       });
@@ -651,7 +699,13 @@ async function handle(
       await requireUser(["admin", "manager", "steward"]);
       const id = path.split("/")[1];
       const data = guestFields.parse(await body());
-      await transaction(async (db) => {
+      const changed = await transaction(async (db) => {
+        // Lock the guest first in both this flow and the grant flow so a grant
+        // can only consume a committed edit, once per revision.
+        const { rows: [guest] } = await db.query<{ full_name: string; email: string }>(
+          "SELECT full_name,email FROM guests WHERE guest_id=$1 FOR UPDATE",
+          [id],
+        );
         if (
           actor.role === "steward" &&
           !(
@@ -665,18 +719,16 @@ async function handle(
             403,
             "Manager authorization is required to correct this guest",
           );
-        if (
-          !(
-            await db.query(
-              "UPDATE guests SET full_name=$1,email=$2 WHERE guest_id=$3",
-              [data.fullName, data.email, id],
-            )
-          ).rowCount
-        )
-          throw new HttpError(404, "Guest not found");
-        await audit(db, actor, "guest.correct", id);
+        if (!guest) throw new HttpError(404, "Guest not found");
+        if (guest.full_name === data.fullName && guest.email === data.email) return false;
+        await db.query(
+          "UPDATE guests SET full_name=$1,email=$2 WHERE guest_id=$3",
+          [data.fullName, data.email, id],
+        );
+        await audit(db, actor, actor.role === "steward" ? "guest.correct" : managedGuestEditAction, id);
+        return true;
       });
-      return json({ ok: true });
+      return json({ ok: true, changed });
     }
     if (path === "correction-permissions" && method === "POST") {
       await requireUser(["admin", "manager"]);
@@ -684,11 +736,20 @@ async function handle(
         .object({ guestId: z.string().max(12) })
         .parse(await body());
       await transaction(async (db) => {
+        const guest = await db.query("SELECT 1 FROM guests WHERE guest_id=$1 FOR UPDATE", [guestId]);
+        if (!guest.rowCount) throw new HttpError(404, "Guest not found");
+        const { rows: [latest] } = await db.query<{ action: string }>(
+          `SELECT action FROM audit_log WHERE entity_id=$1 AND action=ANY($2::text[])
+           ORDER BY id DESC LIMIT 1`,
+          [guestId, correctionWorkflowActions],
+        );
+        if (latest?.action !== managedGuestEditAction)
+          throw new HttpError(409, "Save a change to this guest before authorizing corrections");
         await db.query(
           "INSERT INTO correction_permissions VALUES($1,$2,now()+interval '1 day') ON CONFLICT(guest_id) DO UPDATE SET authorized_by=$2,expires_at=now()+interval '1 day'",
           [guestId, actor.account_id],
         );
-        await audit(db, actor, "guest.authorize_correction", guestId);
+        await audit(db, actor, correctionGrantAction, guestId);
       });
       return json({ ok: true });
     }

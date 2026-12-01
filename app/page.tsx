@@ -1,5 +1,5 @@
 "use client";
-import { DataTable } from "@/components/hotel/data-table";
+import { DataTable, SortableHeader, type TableTarget } from "@/components/hotel/data-table";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   ArrowRight,
@@ -19,22 +19,32 @@ import { StaffPanel } from "@/components/hotel/staff-panels";
 import { Dialog } from "@/components/hotel/dialog";
 import { CheckInDialog } from "@/components/hotel/check-in-dialog";
 import { GuestProfile } from "@/components/hotel/guest-profile";
+import { BookingAction } from "@/components/hotel/action-hint";
+import { DateField } from "@/components/hotel/date-field";
 import { PaymentDialog } from "@/components/hotel/payment-dialog";
 import {
+  BookingStatusBadge,
   CancellationDetails,
+  CancellationReason,
   CancellationReasonFields,
   CancellationRefundPreview,
-  ContactCancellationGuest,
+  GuestCancellation,
+  GuestCancellationSummary,
+  GuestContactInformation,
+  StaffRefundStatus,
 } from "@/components/hotel/cancellation-details";
+import { StayDateFilter } from "@/components/hotel/stay-date-filter";
 import { cancellationUpdatesChannel } from "@/lib/payment-availability";
-import { hotelDateFormatter, isCurrentStay } from "@/lib/stays";
+import { emptyStayDates, hotelDateFormatter, isCurrentStay, isDuringStay, overlapsStayDates } from "@/lib/stays";
 import {
   api,
   bookingStatusLabel,
+  cancellationLabels,
   cancellationRequestLabel,
   canPayBooking,
   canRequestCancellation,
   dateLabel,
+  dateTimeLabel,
   money,
   roles,
   statuses,
@@ -45,6 +55,63 @@ import {
   type Guest,
   type Quality,
 } from "@/components/hotel/types";
+function newestEvent(a: { created_at: string }, b: { created_at: string }) {
+  return Date.parse(b.created_at) - Date.parse(a.created_at);
+}
+
+function newestBooking(a: Pick<Booking, "created_at" | "booking_id">, b: Pick<Booking, "created_at" | "booking_id">) {
+  return newestEvent(a, b) || b.booking_id.localeCompare(a.booking_id);
+}
+
+function guestUpcomingFirst(today: string) {
+  function priority(booking: Booking) {
+    if (isCurrentStay(booking, today)) return 0;
+    return (booking.status === "confirmed" || booking.status === "pending") &&
+      !booking.checked_out_at && booking.cancellation_status !== "approved" &&
+      booking.check_out > today ? 1 : 2;
+  }
+  return (a: Booking, b: Booking) => {
+    const rank = priority(a);
+    return rank - priority(b) ||
+      (rank === 1 ? a.check_in.localeCompare(b.check_in) : 0) ||
+      newestBooking(a, b);
+  };
+}
+
+function canViewStaffBooking(role: User["role"]) {
+  return role === "admin" || role === "manager" || role === "reception" || role === "housekeeping";
+}
+
+function guestPaymentUnavailable(booking: Booking) {
+  if (canPayBooking(booking)) return;
+  if (booking.status === "cancelled" || booking.cancellation_status === "approved")
+    return "This booking was cancelled";
+  if (booking.cancellation_status === "pending")
+    return "Payment is unavailable while cancellation is under review";
+  if (booking.has_paid_payment) return "This booking is already paid";
+  if (booking.status === "completed") return "This stay has already ended";
+  if (booking.status === "confirmed") return "Online payment is unavailable for this confirmed booking";
+  return "Payment is unavailable for this booking";
+}
+
+function guestCancellationUnavailable(booking: Booking) {
+  if (canRequestCancellation(booking)) return;
+  if (booking.status === "cancelled") return "This booking was cancelled";
+  if (booking.checked_out_at || booking.status === "completed") return "This stay has already ended";
+  if (booking.checked_in_at) return "You have already checked in";
+  return "Cancellation is unavailable for this booking";
+}
+
+function upcomingArrivals<T extends Pick<Booking, "check_in" | "created_at" | "booking_id">>(today: string) {
+  return (a: T, b: T) => {
+    const aPast = a.check_in < today;
+    const bPast = b.check_in < today;
+    return Number(aPast) - Number(bPast)
+      || (aPast ? b.check_in.localeCompare(a.check_in) : a.check_in.localeCompare(b.check_in))
+      || newestBooking(a, b);
+  };
+}
+
 type Tab =
   | "finance"
   | "cancellations"
@@ -95,6 +162,10 @@ type RoomDetails = {
   photos?: string[] | null;
 };
 type DetailedRoom = RoomType & RoomDetails;
+type CatalogRoom = Omit<DetailedRoom, "available" | "room_numbers">;
+type RoomDetailView =
+  | { room: DetailedRoom; booking?: never }
+  | { room: CatalogRoom; booking: Booking };
 type FinanceDashboard = {
   summary: {
     total_rooms: number;
@@ -141,7 +212,7 @@ type FinanceDashboard = {
   }[];
 };
 
-function RoomGallery({ room }: { room: DetailedRoom }) {
+function RoomGallery({ room }: { room: CatalogRoom }) {
   const [index, setIndex] = useState(0);
   const photos = room.photos?.length ? room.photos : [];
   const current = index % Math.max(photos.length, 1);
@@ -189,7 +260,7 @@ function RoomFacts({
   room,
   full = false,
 }: {
-  room: DetailedRoom;
+  room: CatalogRoom;
   full?: boolean;
 }) {
   const facts = [
@@ -227,7 +298,6 @@ function RoomFacts({
   );
 }
 
-type Category = Pick<RoomType, "type_code" | "type_name">;
 type SearchResult =
   | { status: "idle" | "loading" }
   | { status: "error"; message: string }
@@ -259,7 +329,9 @@ export default function HotelPage() {
     status: "idle",
   });
   const searchRequest = useRef(0);
-  const [categories, setCategories] = useState<Category[]>([]),
+  const [catalog, setCatalog] = useState<CatalogRoom[]>([]),
+    [catalogError, setCatalogError] = useState(""),
+    [catalogRevision, setCatalogRevision] = useState(0),
     [category, setCategory] = useState(""),
     [maxPrice, setMaxPrice] = useState(""),
     [priceOrder, setPriceOrder] = useState("default");
@@ -268,10 +340,12 @@ export default function HotelPage() {
     [guestId, setGuestId] = useState(""),
     [guestName, setGuestName] = useState(""),
     [guestEmail, setGuestEmail] = useState("");
-  const [details, setDetails] = useState<DetailedRoom | null>(null);
+  const [details, setDetails] = useState<RoomDetailView | null>(null);
   type CancellationRow = Pick<
     Booking,
     | "booking_id"
+    | "guest_id"
+    | "created_at"
     | "room_number"
     | "full_name"
     | "check_in"
@@ -279,14 +353,22 @@ export default function HotelPage() {
     | "cancellation_reason"
     | "cancellation_details"
     | "cancellation_payment"
+    | "cancellation_status"
     | "email"
     | "phone"
   >;
   const [requests, setRequests] = useState<CancellationRow[]>([]);
+  const [showCancellationHistory, setShowCancellationHistory] = useState(false);
   const [approval, setApproval] = useState<CancellationRow | null>(null);
   const [demoRefundEnabled, setDemoRefundEnabled] = useState(false);
+  const [staffArrival, setStaffArrival] = useState("");
+  const [newestBookingId, setNewestBookingId] = useState<string>();
+  const [guestBookingOrder, setGuestBookingOrder] = useState<"upcoming" | "newest">("upcoming");
+  const guestHighlightedCard = useRef<HTMLElement>(null);
+  const [tableTarget, setTableTarget] = useState<TableTarget>();
+  const [tableVersion, setTableVersion] = useState(0);
   const [bookings, setBookings] = useState<Booking[]>([]),
-    [arrival, setArrival] = useState(""),
+    [guestStayDates, setGuestStayDates] = useState(emptyStayDates),
     [rooms, setRooms] = useState<Room[]>([]),
     [inventory, setInventory] = useState<RoomType[]>([]),
     [guests, setGuests] = useState<Guest[]>([]),
@@ -306,25 +388,41 @@ export default function HotelPage() {
     [newType, setNewType] = useState("STD");
   const [loadedView, setLoadedView] = useState<string | null>(null),
     [revision, setRevision] = useState(0);
-  const viewKey = `${user?.account_id}/${tab}/${tab === "bookings" ? arrival : ""}`;
+  const viewKey = `${user?.account_id}/${tab}`;
   const dataLoading = !!user && loadedView !== viewKey;
   const requestRef = useRef<{ payload: string; key: string } | null>(null);
   const staff = user && user.role !== "guest";
   const canManage = !!user && ["admin", "manager"].includes(user.role);
   const canReceive =
     !!user && ["admin", "manager", "reception"].includes(user.role);
+  const cancellationBookingId = tab === "cancellations" ? tableTarget?.id : undefined;
   const canBook =
     !user || ["admin", "guest", "reception", "manager"].includes(user.role);
+  const staffBookings = staff
+    ? bookings.filter((b) => !staffArrival || b.check_in === staffArrival)
+    : [];
+  const guestFocusedId = user?.role === "guest" && tab === "bookings" ? tableTarget?.id : undefined;
+  const guestHighlightedId = guestFocusedId ?? newestBookingId;
+  const guestBookings = user?.role === "guest" && tab === "bookings"
+    ? bookings
+      .filter((b) => (!guestFocusedId || b.booking_id === guestFocusedId) &&
+        overlapsStayDates(b, guestStayDates))
+      .sort(guestBookingOrder === "newest" ? newestBooking : guestUpcomingFirst(today))
+    : [];
+  useEffect(() => {
+    if (!dataLoading && guestHighlightedId)
+      guestHighlightedCard.current?.scrollIntoView({ block: "nearest" });
+  }, [dataLoading, guestHighlightedId]);
   const searched = searchResult.status === "success";
   const searching = searchResult.status === "loading";
   const types = searchResult.status === "success" ? searchResult.types : [];
+  const selectedRoomType = catalog.find((type) => type.type_code === category);
+  const matchingTypes = types.filter((type) => !category || type.type_code === category);
   const priceLimit = maxPrice === "" ? Infinity : Number(maxPrice);
   const invalidPrice =
     maxPrice !== "" && (!Number.isFinite(priceLimit) || priceLimit < 0);
-  const visibleTypes = types.filter(
-    (type) =>
-      (!category || type.type_code === category) &&
-      (invalidPrice || Number(type.base_rate) <= priceLimit),
+  const visibleTypes = matchingTypes.filter((type) =>
+    invalidPrice || Number(type.base_rate) <= priceLimit,
   );
   if (priceOrder !== "default") {
     const direction = priceOrder === "asc" ? 1 : -1;
@@ -338,10 +436,37 @@ export default function HotelPage() {
     setPriceOrder("default");
   }
   const refresh = () => setRevision((n) => n + 1);
-  function navigate(nextTab: Tab) {
+  function navigate(nextTab: Tab, target?: TableTarget) {
     setTab(nextTab);
+    setTableTarget(target);
+    setNewestBookingId(undefined);
+    if (nextTab === "cancellations") setShowCancellationHistory(false);
+    if (nextTab === "bookings") {
+      setStaffArrival("");
+      setGuestBookingOrder("upcoming");
+    }
+    setTableVersion((value) => value + 1);
     setError("");
     setMessage("");
+  }
+  function viewBooking(id: string) {
+    navigate("bookings", { id, query: id });
+  }
+  function viewGuest(guest: Pick<Booking, "guest_id" | "full_name">) {
+    navigate("guests", { id: guest.guest_id, query: guest.full_name || guest.guest_id });
+  }
+  function viewBookedRoom(booking: Booking) {
+    const room = catalog.find((item) => item.type_code === booking.type_code);
+    if (room) {
+      setDetails({ room, booking });
+      return;
+    }
+    void action(async () => {
+      const { types: rooms } = await api<{ types: CatalogRoom[] }>(
+        `room-catalog?bookingId=${encodeURIComponent(booking.booking_id)}`,
+      );
+      setDetails({ room: rooms[0], booking });
+    });
   }
   async function action(fn: () => Promise<void>) {
     setBusy(true);
@@ -358,12 +483,7 @@ export default function HotelPage() {
   function approveCancellation(id: string) {
     return action(async () => {
       await api("cancellations/" + id, "PATCH", { decision: "approved" });
-      setRequests((current) =>
-        current.filter((request) => request.booking_id !== id),
-      );
       setApproval(null);
-      setArrival("");
-      setTab("bookings");
       setMessage("Cancellation approved. Booking cancelled.");
       refresh();
     });
@@ -376,7 +496,7 @@ export default function HotelPage() {
         { outcome },
       );
       if (result.refundStatus === "failed") {
-        setMessage("Demo refund failed. You can retry it from Bookings.");
+        setMessage("Demo refund failed. You can retry it from Cancellation requests.");
       } else {
         setMessage("Demo refund completed.");
       }
@@ -400,6 +520,15 @@ export default function HotelPage() {
             : "housekeeping"
           : current,
       );
+    }
+    if (data.user && canViewStaffBooking(data.user.role)) {
+      const url = new URL(window.location.href);
+      const bookingId = url.searchParams.get("booking");
+      if (bookingId && /^[\w-]{1,12}$/.test(bookingId)) {
+        viewBooking(bookingId);
+        url.searchParams.delete("booking");
+        window.history.replaceState(null, "", url);
+      }
     }
     setToday(data.today);
     setHotelTimeZone(data.hotelTimeZone);
@@ -449,20 +578,45 @@ export default function HotelPage() {
     };
   }, [hotelTimeZone]);
   useEffect(() => {
+    if (tab !== "search") return;
+    let active = true;
+    setCatalogError("");
+    api<{ types: CatalogRoom[] }>("room-catalog")
+      .then(({ types }) => {
+        if (active) setCatalog(types);
+      })
+      .catch(() => {
+        if (active) setCatalogError("Could not load room types.");
+      });
+    return () => { active = false; };
+  }, [tab, catalogRevision]);
+  useEffect(() => {
     if (!user || tab === "profile") return;
     let active = true;
     setError("");
     async function load() {
-      if (tab === "cancellations") {
-        const d = await api<{ requests: CancellationRow[] }>("cancellations");
-        if (active) setRequests(d.requests);
-      }
-      if (tab === "bookings") {
-        const d = await api<{ bookings: Booking[]; demoRefundEnabled?: boolean }>(
-          `bookings${arrival ? "?arrival=" + arrival : ""}`,
+      if (tab === "cancellations" && user?.role === "reception") {
+        const d = await api<{ requests: CancellationRow[]; demoRefundEnabled: boolean }>(
+          "cancellations?history=all",
         );
         if (active) {
-          setBookings(d.bookings);
+          setRequests(d.requests);
+          setDemoRefundEnabled(d.demoRefundEnabled);
+        }
+      }
+      const isCancellationDetail =
+        tab === "cancellations" && (user?.role === "admin" || user?.role === "manager");
+      if (tab === "bookings" || isCancellationDetail) {
+        const d = await api<{ bookings: Booking[]; demoRefundEnabled?: boolean }>(
+          "bookings",
+        );
+        if (active) {
+          if (isCancellationDetail) {
+            setRequests(d.bookings.filter((b) =>
+              b.booking_id === cancellationBookingId && b.cancellation_status));
+          } else {
+            setBookings(d.bookings);
+          }
           setDemoRefundEnabled(d.demoRefundEnabled === true);
         }
       }
@@ -496,7 +650,7 @@ export default function HotelPage() {
     return () => {
       active = false;
     };
-  }, [tab, user, arrival, revision, viewKey]);
+  }, [tab, user, revision, viewKey, cancellationBookingId]);
   async function search(e: FormEvent) {
     e.preventDefault();
     const request = ++searchRequest.current;
@@ -509,14 +663,6 @@ export default function HotelPage() {
       );
       if (request !== searchRequest.current) return;
       setSearchResult({ status: "success", types: d.types });
-      setCategories((known) => {
-        const categoriesByCode = new Map(
-          known.map((type) => [type.type_code, type]),
-        );
-        for (const { type_code, type_name } of d.types)
-          categoriesByCode.set(type_code, { type_code, type_name });
-        return [...categoriesByCode.values()];
-      });
     } catch (e) {
       if (request === searchRequest.current)
         setSearchResult({
@@ -610,15 +756,20 @@ export default function HotelPage() {
         { "Idempotency-Key": requestRef.current.key },
       );
       setSelection(null);
-      if (user?.role === "guest") {
-        setArrival("");
-        setLoadedView(null);
+      setGuestStayDates(emptyStayDates);
+      setLoadedView(null);
+      const bookingId = result.booking.booking_id;
+      if (result.existing) {
+        viewBooking(bookingId);
+      } else {
+        navigate("bookings");
+        setNewestBookingId(bookingId);
+        if (user?.role === "guest") setGuestBookingOrder("newest");
       }
-      setTab("bookings");
       setSearchResult({ status: "idle" });
       refresh();
       setMessage(
-        `${result.booking.status === "pending" ? "Awaiting payment" : result.existing ? "Existing booking found" : "Booking confirmed"}: ${result.booking.booking_id}`,
+        `${result.existing ? "Existing booking found" : result.booking.status === "pending" ? "Awaiting payment" : "Booking confirmed"}: ${bookingId}`,
       );
       requestRef.current = null;
     });
@@ -641,7 +792,7 @@ export default function HotelPage() {
         id: "bookings",
         label: staff ? "Bookings" : "My bookings",
         icon: CalendarDays,
-        show: !!user && user.role !== "steward",
+        show: !!user && (user.role === "guest" || canViewStaffBooking(user.role)),
       },
       {
         id: "guests",
@@ -800,6 +951,7 @@ export default function HotelPage() {
               key={`${user.account_id}-${tab}`}
               user={user}
               mode={tab}
+              onViewBooking={canViewStaffBooking(user.role) ? viewBooking : undefined}
             />
           )}
           {tab === "search" && (
@@ -819,34 +971,25 @@ export default function HotelPage() {
                 aria-label="Room search"
                 onSubmit={search}
               >
-                <label>
-                  Check-in
-                  <input
-                    type="date"
-                    required
-                    min={today}
-                    value={checkIn}
-                    onChange={(e) =>
-                      changeStay(() => {
-                        setCheckIn(e.target.value);
-                        if (e.target.value >= checkOut)
-                          setCheckOut(plusDay(e.target.value, 1));
-                      })
-                    }
-                  />
-                </label>
-                <label>
-                  Check-out
-                  <input
-                    type="date"
-                    required
-                    min={checkIn ? plusDay(checkIn, 1) : today}
-                    value={checkOut}
-                    onChange={(e) =>
-                      changeStay(() => setCheckOut(e.target.value))
-                    }
-                  />
-                </label>
+                <DateField
+                  label="Check-in"
+                  required
+                  min={today}
+                  value={checkIn}
+                  onChange={(value) =>
+                    changeStay(() => {
+                      setCheckIn(value);
+                      if (value && value >= checkOut) setCheckOut(plusDay(value, 1));
+                    })
+                  }
+                />
+                <DateField
+                  label="Check-out"
+                  required
+                  min={checkIn ? plusDay(checkIn, 1) : today}
+                  value={checkOut}
+                  onChange={(value) => changeStay(() => setCheckOut(value))}
+                />
                 <label>
                   Guests
                   <select
@@ -867,7 +1010,7 @@ export default function HotelPage() {
                     onChange={(e) => setCategory(e.target.value)}
                   >
                     <option value="">All room types</option>
-                    {categories.map((type) => (
+                    {catalog.map((type) => (
                       <option key={type.type_code} value={type.type_code}>
                         {type.type_name}
                       </option>
@@ -921,6 +1064,14 @@ export default function HotelPage() {
                   </button>
                 </div>
               </form>
+              {catalogError && (
+                <div role="alert" className="notice error">
+                  {catalogError}{" "}
+                  <button className="text-button" type="button" onClick={() => setCatalogRevision((value) => value + 1)}>
+                    Retry room types
+                  </button>
+                </div>
+              )}
               {searched && (
                 <div className="section-title">
                   <h2>Available rooms</h2>
@@ -937,15 +1088,17 @@ export default function HotelPage() {
                 <div role="alert" className="notice error">
                   {searchResult.message}
                 </div>
-              ) : searched && types.length === 0 ? (
+              ) : searched && matchingTypes.length === 0 ? (
                 <div className="empty">
                   <BedDouble />
-                  <h3>No rooms available for these dates</h3>
+                  <h3>{selectedRoomType
+                    ? `No ${selectedRoomType.type_name} rooms are available for these dates`
+                    : "No rooms available for these dates"}</h3>
                   <p>Try different dates or fewer guests.</p>
                 </div>
               ) : searched && visibleTypes.length === 0 ? (
                 <div className="empty">
-                  <h3>No available rooms match your filters</h3>
+                  <h3>No rooms match your current budget</h3>
                   <button
                     className="button secondary"
                     type="button"
@@ -974,7 +1127,7 @@ export default function HotelPage() {
                         <button
                           type="button"
                           className="text-button"
-                          onClick={() => setDetails(type)}
+                          onClick={() => setDetails({ room: type })}
                         >
                           View Details <ChevronRight size={15} />
                         </button>
@@ -984,7 +1137,7 @@ export default function HotelPage() {
                         <div className="room-footer">
                           <span className="availability">
                             {type.available} available
-                            {type.room_numbers?.length
+                            {staff && type.room_numbers?.length
                               ? ` · ${type.room_numbers.length === 1 ? "Room" : "Rooms"} ${type.room_numbers.join(", ")}`
                               : ""}
                           </span>
@@ -1083,6 +1236,17 @@ export default function HotelPage() {
               <DataTable
                 label="Room category performance"
                 rows={finance.roomTypes}
+                sortValues={{
+                  "Room category": (t) => t.type_name,
+                  "Total rooms": (t) => t.total_rooms,
+                  Occupied: (t) => t.occupied_rooms,
+                  Occupancy: (t) => t.total_rooms ? t.occupied_rooms / t.total_rooms : null,
+                  Maintenance: (t) => t.maintenance_rooms,
+                  "Active bookings": (t) => t.active_bookings,
+                  "Booked nights": (t) => t.booked_nights,
+                  "Average active rate / night": (t) => Number(t.average_nightly_rate),
+                  "Booking value": (t) => Number(t.active_booking_value),
+                }}
                 searchValues={(t) => [
                   t.type_code,
                   t.type_name,
@@ -1098,15 +1262,15 @@ export default function HotelPage() {
                 emptyMessage="No room categories configured."
                 header={
                   <tr>
-                    <th>Room category</th>
-                    <th>Total rooms</th>
-                    <th>Occupied</th>
-                    <th>Occupancy</th>
-                    <th>Maintenance</th>
-                    <th>Active bookings</th>
-                    <th>Booked nights</th>
-                    <th>Average active rate / night</th>
-                    <th>Booking value</th>
+                    <SortableHeader column="Room category" />
+                    <SortableHeader column="Total rooms" />
+                    <SortableHeader column="Occupied" />
+                    <SortableHeader column="Occupancy" />
+                    <SortableHeader column="Maintenance" />
+                    <SortableHeader column="Active bookings" />
+                    <SortableHeader column="Booked nights" />
+                    <SortableHeader column="Average active rate / night" />
+                    <SortableHeader column="Booking value" />
                   </tr>
                 }
               >
@@ -1140,8 +1304,19 @@ export default function HotelPage() {
               <DataTable
                 label="Recent payments"
                 rows={finance.payments}
+                defaultCompare={newestEvent}
+                defaultOrderLabel="Newest first"
+                sortValues={{
+                  Date: (p) => Date.parse(p.created_at),
+                  "Booking / room": (p) => p.booking_id,
+                  Guest: (p) => p.full_name,
+                  Method: (p) => p.method,
+                  Status: (p) => p.status,
+                  Amount: (p) => Number(p.amount),
+                }}
                 searchValues={(p) => [
                   p.created_at,
+                  dateTimeLabel(p.created_at, hotelTimeZone),
                   p.booking_id,
                   p.full_name,
                   p.room_number,
@@ -1154,22 +1329,19 @@ export default function HotelPage() {
                 emptyMessage="No payment records yet."
                 header={
                   <tr>
-                    <th>Date</th>
-                    <th>Booking / room</th>
-                    <th>Guest</th>
-                    <th>Method</th>
-                    <th>Status</th>
-                    <th>Amount</th>
+                    <SortableHeader column="Date" />
+                    <SortableHeader column="Booking / room" />
+                    <SortableHeader column="Guest" />
+                    <SortableHeader column="Method" />
+                    <SortableHeader column="Status" />
+                    <SortableHeader column="Amount" />
                   </tr>
                 }
               >
                 {(payment) => (
                   <tr key={payment.payment_id}>
                     <td>
-                      {new Date(payment.created_at).toLocaleString(
-                        "en-GB",
-                        { timeZone: "Asia/Almaty" },
-                      )}
+                      {dateTimeLabel(payment.created_at, hotelTimeZone)}
                     </td>
                     <td>
                       {payment.booking_id}
@@ -1201,6 +1373,15 @@ export default function HotelPage() {
               <DataTable
                 label="Monthly bookings and payments"
                 rows={finance.monthly}
+                sortValues={{
+                  Month: (m) => m.month,
+                  Bookings: (m) => m.booking_count,
+                  Cancelled: (m) => m.cancelled_bookings,
+                  "Booked nights": (m) => m.booked_nights,
+                  "Booking value": (m) => Number(m.booked_value),
+                  Paid: (m) => Number(m.paid_amount),
+                  "Awaiting payment": (m) => Number(m.pending_amount),
+                }}
                 searchValues={(m) => [
                   m.month,
                   m.booking_count,
@@ -1217,19 +1398,19 @@ export default function HotelPage() {
                 }}
                 header={
                   <tr>
-                    <th>Month</th>
-                    <th>Bookings</th>
-                    <th>Cancelled</th>
-                    <th>Booked nights</th>
-                    <th>Booking value</th>
-                    <th>Paid</th>
-                    <th>Awaiting payment</th>
+                    <SortableHeader column="Month" />
+                    <SortableHeader column="Bookings" />
+                    <SortableHeader column="Cancelled" />
+                    <SortableHeader column="Booked nights" />
+                    <SortableHeader column="Booking value" />
+                    <SortableHeader column="Paid" />
+                    <SortableHeader column="Awaiting payment" />
                   </tr>
                 }
               >
                 {(month) => (
                   <tr key={month.month}>
-                    <td>{month.month}</td>
+                    <td>{month.month.slice(5)}/{month.month.slice(0, 4)}</td>
                     <td>{month.booking_count}</td>
                     <td>{month.cancelled_bookings}</td>
                     <td>{month.booked_nights}</td>
@@ -1246,72 +1427,131 @@ export default function HotelPage() {
             </>
           )}
           {tab === "cancellations" &&
-            user?.role === "reception" &&
+            (user?.role === "reception" || (canManage && tableTarget)) &&
             !dataLoading && (
               <>
-                <button
-                  className="button secondary small"
-                  disabled={busy}
-                  onClick={refresh}
+                <div className="profile-actions">
+                  <button className="button secondary small" disabled={busy} onClick={refresh}>
+                    Refresh requests
+                  </button>
+                  {user?.role === "reception" && (
+                    <button
+                      className="button secondary small"
+                      onClick={() => {
+                        setTableTarget(undefined);
+                        setShowCancellationHistory((show) => !show);
+                      }}
+                    >
+                      {showCancellationHistory ? "Back to working requests" : "View request history"}
+                    </button>
+                  )}
+                </div>
+                <DataTable
+                  key={`${tableVersion}/${showCancellationHistory}`}
+                  label="Cancellation requests"
+                  className="staff-table cancellation-table"
+                  rows={requests.filter((b) => showCancellationHistory
+                    ? b.cancellation_status !== "pending"
+                    : b.cancellation_status === "pending" || b.cancellation_status === "approved")}
+                  emptyMessage="No cancellation requests."
+                  rowId={(b) => b.booking_id}
+                  focus={tableTarget}
+                  defaultCompare={upcomingArrivals(today)}
+                  defaultOrderLabel="Upcoming arrivals first"
+                  sortValues={{ Stay: (b) => b.check_in, Guest: (b) => b.full_name, Decision: cancellationRequestLabel }}
+                  searchValues={(b) => [
+                    b.booking_id,
+                    b.room_number,
+                    b.full_name,
+                    b.check_in,
+                    b.check_out,
+                    dateLabel(b.check_in),
+                    dateLabel(b.check_out),
+                  ]}
+                  filters={{ Decision: cancellationRequestLabel, Arrival: (b) => b.check_in }}
+                  filterLabels={{ Arrival: dateLabel }}
+                  filterOptions={{ Decision: showCancellationHistory
+                    ? [cancellationLabels.approved, cancellationLabels.rejected, cancellationLabels.closed]
+                    : [cancellationLabels.pending, cancellationLabels.approved] }}
+                  header={
+                    <tr>
+                      <th>Booking / room</th>
+                      <SortableHeader column="Guest" />
+                      <SortableHeader column="Stay" />
+                      <th>Reason</th>
+                      <SortableHeader column="Decision">Request status</SortableHeader>
+                      <th>Refund</th>
+                      <th>Actions</th>
+                    </tr>
+                  }
                 >
-                  Refresh requests
-                </button>
-                {requests.length === 0 ? (
-                  <p className="muted">No requests awaiting review.</p>
-                ) : (
-                  <DataTable
-                    label="Cancellation requests"
-                    rows={requests}
-                    searchValues={(b) => [
-                      b.booking_id,
-                      b.room_number,
-                      b.full_name,
-                      b.check_in,
-                      b.check_out,
-                    ]}
-                    filters={{ Arrival: (b) => b.check_in }}
-                    header={
-                      <tr>
-                        <th>Booking / room</th>
-                        <th>Guest</th>
-                        <th>Stay</th>
-                        <th>Reason for cancellation</th>
-                        <th>Decision</th>
-                      </tr>
-                    }
-                  >
-                    {(b) => (
-                      <tr key={b.booking_id}>
+                  {(b, highlighted) => {
+                    const refund = b.cancellation_payment?.refund_status;
+                    const canProcessRefund = canReceive && demoRefundEnabled &&
+                      b.cancellation_status === "approved" &&
+                      (refund === "pending" || refund === "failed");
+                    return (
+                      <tr key={b.booking_id} data-highlighted={highlighted || undefined}>
                         <td>
                           <strong>№ {b.room_number}</strong>
                           <small>{b.booking_id}</small>
                         </td>
                         <td>{b.full_name}</td>
                         <td>
-                          {b.check_in} — {b.check_out}
+                          {dateLabel(b.check_in)} — {dateLabel(b.check_out)}
                         </td>
                         <td className="request-cell">
-                          <CancellationDetails request={b} />
+                          <CancellationReason request={b} />
                         </td>
                         <td>
-                          <div className="profile-actions">
-                            <button
-                              className="button small"
-                              disabled={busy}
-                              onClick={() => {
-                                setError("");
-                                setApproval(b);
-                              }}
-                            >
-                              Approve cancellation
+                          <span className={`badge ${b.cancellation_status === "approved" ? "confirmed" : b.cancellation_status === "pending" ? "pending" : ""}`}>
+                            {cancellationRequestLabel(b)}
+                          </span>
+                        </td>
+                        <td><StaffRefundStatus request={b} needsAction={canProcessRefund} /></td>
+                        <td>
+                          <div className="table-actions">
+                            {user?.role === "reception" && b.cancellation_status === "pending" && (
+                              <button
+                                className="button small"
+                                disabled={busy}
+                                onClick={() => {
+                                  setError("");
+                                  setApproval(b);
+                                }}
+                              >
+                                Approve cancellation
+                              </button>
+                            )}
+                            <button className="button secondary small" onClick={() => viewGuest(b)}>
+                              Contact guest
                             </button>
-                            <ContactCancellationGuest guest={b} />
+                            {canProcessRefund && (
+                                <>
+                                  <button
+                                    className="button secondary small"
+                                    disabled={busy}
+                                    onClick={() => processDemoRefund(b.booking_id, "complete")}
+                                  >
+                                    {refund === "failed" ? "Retry demo refund" : "Complete demo refund"}
+                                  </button>
+                                  {refund === "pending" && (
+                                    <button
+                                      className="button secondary small"
+                                      disabled={busy}
+                                      onClick={() => processDemoRefund(b.booking_id, "fail")}
+                                    >
+                                      Simulate refund failure
+                                    </button>
+                                  )}
+                                </>
+                              )}
                           </div>
                         </td>
                       </tr>
-                    )}
-                  </DataTable>
-                )}
+                    );
+                  }}
+                </DataTable>
               </>
             )}
           {tab === "bookings" && !dataLoading && (
@@ -1322,79 +1562,96 @@ export default function HotelPage() {
                     {user?.role === "guest" ? "Your bookings" : "Bookings list"}
                   </h2>
                   <p className="muted">
-                    {bookings.length} records
+                    {staff ? staffBookings.length : guestBookings.length} records
                     {user?.role === "housekeeping"
                       ? " · Guest contact details are hidden"
                       : ""}
                   </p>
                 </div>
-                <label>
-                  Arrivals on
-                  <input
-                    type="date"
-                    value={arrival}
-                    onChange={(e) => setArrival(e.target.value)}
-                  />
-                </label>
-                {arrival && (
-                  <button
-                    className="button secondary"
-                    onClick={() => setArrival("")}
-                  >
-                    All dates
-                  </button>
+                {staff ? (
+                  <div className="table-controls booking-date-controls">
+                    <DateField label="Arrivals on" value={staffArrival} onChange={setStaffArrival} />
+                    {staffArrival && (
+                      <button className="button secondary" onClick={() => setStaffArrival("")}>
+                        All dates
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <div className="guest-booking-controls">
+                    <StayDateFilter dates={guestStayDates} onChange={(dates) => {
+                      setGuestStayDates(dates);
+                      setTableTarget(undefined);
+                    }} />
+                    <label>
+                      Order
+                      <select value={guestBookingOrder} onChange={(event) =>
+                        setGuestBookingOrder(event.target.value === "newest" ? "newest" : "upcoming")
+                      }>
+                        <option value="upcoming">Upcoming first</option>
+                        <option value="newest">Newest first</option>
+                      </select>
+                    </label>
+                    {guestFocusedId && (
+                      <button className="button secondary small" onClick={() => setTableTarget(undefined)}>
+                        Show all bookings
+                      </button>
+                    )}
+                  </div>
                 )}
               </div>
-              {bookings.length === 0 ? (
+              {bookings.length === 0 || (!staff && guestBookings.length === 0) ? (
                 <div className="empty">
                   <CalendarDays />
-                  <h3>No bookings yet</h3>
-                  <p>
-                    {arrival
-                      ? "No arrivals on this date."
-                      : "Your bookings will appear here."}
-                  </p>
+                  {bookings.length
+                    ? <h3>No bookings overlap these stay dates</h3>
+                    : <><h3>No bookings yet</h3><p>Your bookings will appear here.</p></>}
                 </div>
               ) : !staff && !!user ? (
                 <div className="guest-booking-grid">
-                  {bookings.map((b) => (
-                    <article className="guest-booking-card panel" key={b.booking_id}>
-                      <div className="booking-card-head"><h3>{b.type_name || "Stay"}</h3><span className={`badge ${b.status}`}>{bookingStatusLabel(b)}</span></div>
+                  {guestBookings.map((b) => (
+                    <article
+                      className="guest-booking-card panel"
+                      key={b.booking_id}
+                      data-highlighted={b.booking_id === guestHighlightedId || undefined}
+                      ref={b.booking_id === guestHighlightedId ? guestHighlightedCard : undefined}
+                    >
+                      <div className="booking-card-head">
+                        <h3>
+                          <button type="button" className="text-button booking-type-link" disabled={busy} onClick={() => viewBookedRoom(b)}>
+                            {b.type_name || "Stay"}
+                          </button>
+                        </h3>
+                        <BookingStatusBadge booking={b} />
+                      </div>
                       <small className="booking-id">Booking {b.booking_id}</small>
+                      <GuestCancellationSummary booking={b} />
                       {b.room_number && isCurrentStay(b, today) && <p>Room № {b.room_number}</p>}
                       <dl className="profile-details stay-details">
-                        <div><dt>Check-in</dt><dd>{dateLabel(b.check_in, true)}</dd></div>
-                        <div><dt>Check-out</dt><dd>{dateLabel(b.check_out, true)}</dd></div>
+                        <div><dt>Check-in</dt><dd>{dateLabel(b.check_in)}</dd></div>
+                        <div><dt>Check-out</dt><dd>{dateLabel(b.check_out)}</dd></div>
                         <div><dt>Guest</dt><dd>{b.full_name}<small>{b.email}</small></dd></div>
                         <div><dt>Total</dt><dd>{money(b.total || 0)}<small>{money(b.booked_rate)} / night</small></dd></div>
                       </dl>
                       <p className="booking-id">Special request: {b.special_request || "—"}</p>
-                      {b.cancellation_status && <CancellationDetails request={b} />}
-                      <div className="profile-actions booking-card-actions">
-                        {canPayBooking(b) && (
-                          <button
-                            className="button"
-                            disabled={busy}
-                            onClick={() => setPaymentBooking(b)}
-                          >
-                            Pay
-                          </button>
-                        )}
-                        {b.cancellation_status === "pending" ? (
-                          <small>Cancellation request pending</small>
-                        ) : b.cancellation_status ? (
-                          <small>Cancellation request: {cancellationRequestLabel(b)}</small>
-                        ) : canRequestCancellation(b) && (
-                          <button
-                            className="button secondary"
-                            disabled={busy}
+                      <div className="booking-card-actions">
+                        <BookingAction
+                          label="Pay"
+                          busy={busy}
+                          unavailable={guestPaymentUnavailable(b)}
+                          onClick={() => setPaymentBooking(b)}
+                        />
+                        {b.cancellation_status ? <GuestCancellation booking={b} /> : (
+                          <BookingAction
+                            label="Request cancellation"
+                            secondary
+                            busy={busy}
+                            unavailable={guestCancellationUnavailable(b)}
                             onClick={() => {
                               setError("");
                               setCancellationRequest(b);
                             }}
-                          >
-                            Request cancellation
-                          </button>
+                          />
                         )}
                       </div>
                     </article>
@@ -1402,8 +1659,23 @@ export default function HotelPage() {
                 </div>
               ) : (
                 <DataTable
+                  key={tableVersion}
                   label="Bookings list"
-                  rows={bookings}
+                  rows={staffBookings}
+                  emptyMessage="No bookings match these dates."
+                  rowId={(b) => b.booking_id}
+                  focus={tableTarget}
+                  highlightId={newestBookingId}
+                  defaultCompare={newestBookingId ? newestBooking : upcomingArrivals(today)}
+                  defaultOrderLabel={newestBookingId ? "Newest first" : "Upcoming arrivals first"}
+                  sortValues={{
+                    "Booking / room": (b) => b.room_number ?? b.booking_id,
+                    Guest: (b) => b.full_name ?? b.email,
+                    Stay: (b) => b.check_in,
+                    Price: (b) => b.total == null ? null : Number(b.total),
+                    Status: bookingStatusLabel,
+                    Floor: (b) => b.floor,
+                  }}
                   searchLabel={canReceive ? "Find guest or booking" : "Find booking"}
                   searchValues={(b) => [
                     b.booking_id,
@@ -1414,6 +1686,8 @@ export default function HotelPage() {
                     b.type_name,
                     b.check_in,
                     b.check_out,
+                    dateLabel(b.check_in),
+                    dateLabel(b.check_out),
                     b.special_request,
                   ]}
                   filters={{
@@ -1422,14 +1696,14 @@ export default function HotelPage() {
                       ? { "Room type": (b: Booking) => b.type_name }
                       : { Floor: (b: Booking) => String(b.floor ?? "Not recorded") }),
                   }}
-                  className="booking-table"
+                  className="booking-table staff-table"
                   header={
                     <tr>
-                      <th>Booking / room</th>
-                      {user?.role !== "housekeeping" && <th>Guest</th>}
-                      <th>Stay</th>
-                      {user?.role !== "housekeeping" && <th>Price</th>}
-                      <th>Status</th>
+                      <SortableHeader column="Booking / room" />
+                      {user?.role === "housekeeping" ? <SortableHeader column="Floor" /> : <SortableHeader column="Guest" />}
+                      <SortableHeader column="Stay" />
+                      {user?.role !== "housekeeping" && <SortableHeader column="Price" />}
+                      <SortableHeader column="Status" />
                       <th>Special request</th>
                       {canReceive && <th>Cancellation request</th>}
                       {(canManage || user?.role === "guest") && (
@@ -1439,32 +1713,36 @@ export default function HotelPage() {
                     </tr>
                   }
                 >
-                  {(b) => (
-                    <tr key={b.booking_id}>
+                  {(b, highlighted) => (
+                    <tr key={b.booking_id} data-highlighted={highlighted || undefined}>
                       <td>
                         {b.room_number &&
                         (staff || isCurrentStay(b, today)) ? (
                           <>
                             <strong>№ {b.room_number}</strong>
-                            {user?.role === "housekeeping" && (
-                              <small>{b.floor === null ? "Floor not recorded" : `Floor ${b.floor}`}</small>
-                            )}
                             <small>{b.booking_id}</small>
                           </>
                         ) : (
                           <strong>{b.booking_id}</strong>
                         )}
                       </td>
-                      {user?.role !== "housekeeping" && (
+                      {user?.role === "housekeeping" ? (
+                        <td>{b.floor ?? "Not recorded"}</td>
+                      ) : (
                         <td>
                           {b.full_name}
                           <small>{b.email}</small>
+                          {canReceive && (
+                            <button className="text-button" onClick={() => viewGuest(b)}>
+                              Contact guest
+                            </button>
+                          )}
                         </td>
                       )}
                       <td>
                         {dateLabel(b.check_in)} — {dateLabel(b.check_out)}
                         <small>
-                          {b.check_in.slice(0, 4)} · {b.type_name || "Stay"}
+                          {b.type_name || "Stay"}
                           {b.guests
                             ? ` · ${b.guests} ${b.guests === 1 ? "guest" : "guests"}`
                             : ""}
@@ -1485,43 +1763,18 @@ export default function HotelPage() {
                         {b.special_request || "—"}
                       </td>
                       {canReceive && (
-                          <td className="request-cell">
-                            {b.cancellation_status ? (
-                              <>
-                                <strong>{cancellationRequestLabel(b)}</strong>
-                                <CancellationDetails request={b} />
-                                {b.cancellation_status === "pending" && (
-                                  <ContactCancellationGuest guest={b} />
-                                )}
-                                {demoRefundEnabled &&
-                                  b.cancellation_status === "approved" &&
-                                  (b.cancellation_payment?.refund_status === "pending" ||
-                                    b.cancellation_payment?.refund_status === "failed") && (
-                                    <div className="profile-actions">
-                                      <button
-                                        className="text-button"
-                                        disabled={busy}
-                                        onClick={() => processDemoRefund(b.booking_id, "complete")}
-                                      >
-                                        {b.cancellation_payment.refund_status === "failed"
-                                          ? "Retry demo refund"
-                                          : "Complete demo refund"}
-                                      </button>
-                                      {b.cancellation_payment.refund_status === "pending" && (
-                                        <button
-                                          className="text-button"
-                                          disabled={busy}
-                                          onClick={() => processDemoRefund(b.booking_id, "fail")}
-                                        >
-                                          Simulate refund failure
-                                        </button>
-                                      )}
-                                    </div>
-                                  )}
-                              </>
-                            ) : "—"}
-                          </td>
-                        )}
+                         <td>
+                           {b.cancellation_status === "pending" || b.cancellation_status === "approved" ? (
+                             <button
+                               type="button"
+                               className={`badge badge-button ${b.cancellation_status === "pending" ? "pending" : "confirmed"}`}
+                               onClick={() => navigate("cancellations", { id: b.booking_id, query: b.booking_id })}
+                             >
+                               {cancellationRequestLabel(b)}
+                             </button>
+                           ) : "—"}
+                         </td>
+                      )}
                       {(canManage || user?.role === "guest") && (
                         <td>
                           {user?.role === "guest" &&
@@ -1604,20 +1857,15 @@ export default function HotelPage() {
                               >
                                 Check out
                               </button>
-                            ) : (
-                              <details>
-                                <summary>Open booking</summary>
-                                <strong>{b.full_name}</strong>
-                                <small>{b.booking_id} · {b.type_name}</small>
-                                <small>{dateLabel(b.check_in, true)} – {dateLabel(b.check_out, true)}</small>
-                                <button
-                                  className="text-button"
-                                  disabled={busy}
-                                  onClick={() => setCheckInBookingId(b.booking_id)}
-                                >
-                                  Check in
-                                </button>
-                              </details>
+                            ) : isDuringStay(b, today) && (
+                              <button
+                                type="button"
+                                className="button small"
+                                disabled={busy}
+                                onClick={() => setCheckInBookingId(b.booking_id)}
+                              >
+                                Check in
+                              </button>
                             )
                           )}
                         </td>
@@ -1630,9 +1878,16 @@ export default function HotelPage() {
           )}
           {tab === "guests" && !dataLoading && (
             <DataTable
+              key={tableVersion}
               label="Guests"
+              className="staff-table guests-table"
               rows={guests}
-              searchValues={(g) => [g.full_name, g.email, g.guest_id]}
+              rowId={(g) => g.guest_id}
+              focus={tableTarget}
+              defaultCompare={(a, b) => a.full_name.localeCompare(b.full_name) || a.guest_id.localeCompare(b.guest_id)}
+              defaultOrderLabel="Name A–Z"
+              sortValues={{ Name: (g) => g.full_name, Email: (g) => g.email }}
+              searchValues={(g) => [g.full_name, g.email, g.phone, g.guest_id]}
               filters={
                 canManage || user?.role === "steward"
                   ? {
@@ -1643,60 +1898,62 @@ export default function HotelPage() {
               }
               header={
                 <tr>
-                  <th>Guest</th>
-                  <th>Contact email</th>
+                  <SortableHeader column="Name" />
+                  <SortableHeader column="Email">Contact information</SortableHeader>
                   <th>ID</th>
                   <th>Actions</th>
                 </tr>
               }
             >
-              {(g) => (
-                <tr key={g.guest_id}>
+              {(g, highlighted) => (
+                <tr key={g.guest_id} data-highlighted={highlighted || undefined}>
                   <td>
                     <strong>{g.full_name}</strong>
                   </td>
-                  <td>{g.email}</td>
+                  <td><GuestContactInformation guest={g} /></td>
                   <td>
                     <small>{g.guest_id}</small>
                   </td>
-                  <td className="table-actions">
-                    {(canManage ||
-                      (user?.role === "steward" &&
-                        g.correction_allowed)) && (
-                      <button
-                        className="text-button"
-                        onClick={() => setEditGuest(g)}
-                      >
-                        Edit
-                      </button>
-                    )}
-                    {canManage && (
-                      <button
-                        disabled={busy || g.correction_allowed}
-                        className="text-button"
-                        onClick={() =>
-                          action(async () => {
-                            await api("correction-permissions", "POST", {
-                              guestId: g.guest_id,
-                            });
-                            refresh();
-                            setMessage(
-                              "Data steward can correct this guest for the next 24 hours",
-                            );
-                          })
-                        }
-                      >
-                        {g.correction_allowed
-                          ? "Permission active"
-                          : "Authorize corrections"}
-                      </button>
-                    )}
-                    {user?.role === "steward" && !g.correction_allowed && (
-                      <small>Manager permission required</small>
-                    )}
-                    {user?.role === "reception" && (
-                      <span className="muted">View only</span>
-                    )}
+                  <td>
+                    <div className="table-actions">
+                      {(canManage ||
+                        (user?.role === "steward" &&
+                          g.correction_allowed)) && (
+                        <button
+                          className="text-button"
+                          onClick={() => setEditGuest(g)}
+                        >
+                          Edit
+                        </button>
+                      )}
+                      {canManage && (
+                        <button
+                          disabled={busy || !g.correction_authorizable}
+                          className="text-button"
+                          onClick={() =>
+                            action(async () => {
+                              await api("correction-permissions", "POST", {
+                                guestId: g.guest_id,
+                              });
+                              refresh();
+                              setMessage(
+                                "Data steward can correct this guest for the next 24 hours",
+                              );
+                            })
+                          }
+                        >
+                          {g.correction_allowed && !g.correction_authorizable
+                            ? "Permission active"
+                            : "Authorize corrections"}
+                        </button>
+                      )}
+                      {user?.role === "steward" && !g.correction_allowed && (
+                        <small>Manager permission required</small>
+                      )}
+                      {user?.role === "reception" && (
+                        <span className="muted">View only</span>
+                      )}
+                    </div>
                   </td>
                 </tr>
               )}
@@ -1762,6 +2019,50 @@ export default function HotelPage() {
                   </form>
                 ))}
               </div>
+              {canManage && (
+                <form
+                  className="panel inline-form"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    action(async () => {
+                      await api("rooms", "POST", {
+                        roomNumber: newRoom,
+                        typeCode: newType,
+                      });
+                      setNewRoom("");
+                      refresh();
+                      setMessage("Room added");
+                    });
+                  }}
+                >
+                  <label>
+                    New room number
+                    <input
+                      required
+                      maxLength={10}
+                      placeholder="e.g. 302"
+                      value={newRoom}
+                      onChange={(e) => setNewRoom(e.target.value)}
+                    />
+                  </label>
+                  <label>
+                    Room type
+                    <select
+                      value={newType}
+                      onChange={(e) => setNewType(e.target.value)}
+                    >
+                      {inventory.map((t) => (
+                        <option key={t.type_code} value={t.type_code}>
+                          {t.type_name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <button disabled={busy} className="button">
+                    Add room
+                  </button>
+                </form>
+              )}
               <div className="section-title">
                 <h2>Physical rooms</h2>
                 <span className="muted">{rooms.length} rooms</span>
@@ -1769,6 +2070,11 @@ export default function HotelPage() {
               <DataTable
                 label="Physical rooms"
                 rows={rooms}
+                sortValues={{
+                  Room: (r) => r.room_number,
+                  "Room type": (r) => r.type_code,
+                  Condition: (r) => r.operational_status,
+                }}
                 searchValues={(r) => [r.room_number, r.type_code]}
                 filters={{
                   "Room type": (r) => r.type_code,
@@ -1776,9 +2082,9 @@ export default function HotelPage() {
                 }}
                 header={
                   <tr>
-                    <th>Room</th>
-                    <th>Room type</th>
-                    <th>Condition</th>
+                    <SortableHeader column="Room" />
+                    <SortableHeader column="Room type" />
+                    <SortableHeader column="Condition" />
                     {canManage && <th>Action</th>}
                   </tr>
                 }
@@ -1825,50 +2131,6 @@ export default function HotelPage() {
                   </tr>
                 )}
               </DataTable>
-              {canManage && (
-                <form
-                  className="panel inline-form"
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    action(async () => {
-                      await api("rooms", "POST", {
-                        roomNumber: newRoom,
-                        typeCode: newType,
-                      });
-                      setNewRoom("");
-                      refresh();
-                      setMessage("Room added");
-                    });
-                  }}
-                >
-                  <label>
-                    New room number
-                    <input
-                      required
-                      maxLength={10}
-                      placeholder="e.g. 302"
-                      value={newRoom}
-                      onChange={(e) => setNewRoom(e.target.value)}
-                    />
-                  </label>
-                  <label>
-                    Room type
-                    <select
-                      value={newType}
-                      onChange={(e) => setNewType(e.target.value)}
-                    >
-                      {inventory.map((t) => (
-                        <option key={t.type_code} value={t.type_code}>
-                          {t.type_name}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <button disabled={busy} className="button">
-                    Add room
-                  </button>
-                </form>
-              )}
             </>
           )}
           {tab === "quality" && quality && !dataLoading && (
@@ -1898,7 +2160,15 @@ export default function HotelPage() {
               <DataTable
                 label="Change log"
                 rows={quality.audit}
-                searchValues={(a) => [a.created_at, a.action, a.entity_id]}
+                defaultCompare={newestEvent}
+                defaultOrderLabel="Newest first"
+                sortValues={{
+                  Time: (a) => Date.parse(a.created_at),
+                  Action: (a) => a.action,
+                  Record: (a) => a.entity_id,
+                  Role: (a) => roles[a.role as keyof typeof roles] || a.role,
+                }}
+                searchValues={(a) => [a.created_at, dateTimeLabel(a.created_at, hotelTimeZone), a.action, a.entity_id]}
                 filters={{
                   Role: (a) => roles[a.role as keyof typeof roles] || a.role,
                   Action: (a) => a.action,
@@ -1906,19 +2176,17 @@ export default function HotelPage() {
                 emptyMessage="No changes yet."
                 header={
                   <tr>
-                    <th>Time</th>
-                    <th>Action</th>
-                    <th>Record</th>
-                    <th>Role</th>
+                    <SortableHeader column="Time" />
+                    <SortableHeader column="Action" />
+                    <SortableHeader column="Record" />
+                    <SortableHeader column="Role" />
                   </tr>
                 }
               >
                 {(a) => (
                   <tr key={a.id}>
                     <td>
-                      {new Date(a.created_at).toLocaleString("en-GB", {
-                        timeZone: "Asia/Almaty",
-                      })}
+                      {dateTimeLabel(a.created_at, hotelTimeZone)}
                     </td>
                     <td>{a.action}</td>
                     <td>{a.entity_id}</td>
@@ -1936,7 +2204,7 @@ export default function HotelPage() {
               hotelTimeZone={hotelTimeZone}
               passwordButton={passwordButton}
               onViewBookings={() => {
-                setArrival("");
+                setGuestStayDates(emptyStayDates);
                 navigate("bookings");
               }}
               onFindRoom={() => navigate("search")}
@@ -2088,22 +2356,36 @@ export default function HotelPage() {
         </Dialog>
       )}
       {details && (
-        <Dialog title={details.type_name} onClose={() => setDetails(null)}>
+        <Dialog title={details.room.type_name} onClose={() => setDetails(null)}>
           <div className="stack">
-            <RoomGallery key={details.type_code} room={details} />
+            {details.booking && (
+              <dl className="profile-details stay-details">
+                <div><dt>Booking</dt><dd>{details.booking.booking_id}</dd></div>
+                <div><dt>Status</dt><dd><BookingStatusBadge booking={details.booking} /></dd></div>
+                <div><dt>Check-in</dt><dd>{dateLabel(details.booking.check_in)}</dd></div>
+                <div><dt>Check-out</dt><dd>{dateLabel(details.booking.check_out)}</dd></div>
+                {details.booking.room_number && isCurrentStay(details.booking, today) && (
+                  <>
+                    <div><dt>Room number</dt><dd>{details.booking.room_number}</dd></div>
+                    <div><dt>Floor</dt><dd>{details.booking.floor ?? "Not available"}</dd></div>
+                  </>
+                )}
+              </dl>
+            )}
+            <RoomGallery key={details.room.type_code} room={details.room} />
             <p>
-              {details.description ||
-                `${details.type_name} for up to ${details.capacity} guests.`}
+              {details.room.description ||
+                `${details.room.type_name} for up to ${details.room.capacity} guests.`}
             </p>
             <p>
-              <Users size={16} /> Up to {details.capacity} guests
+              <Users size={16} /> Up to {details.room.capacity} guests
             </p>
             <h3>Room facilities</h3>
-            <RoomFacts room={details} full />
+            <RoomFacts room={details.room} full />
             <div className="price">
-              {money(details.base_rate)} <small>/ night</small>
+              {money(details.booking?.booked_rate ?? details.room.base_rate)} <small>/ night</small>
             </div>
-            <button
+            {!details.booking && <button
               type="button"
               className="button"
               disabled={busy}
@@ -2113,12 +2395,12 @@ export default function HotelPage() {
                   setAuth("login");
                   return;
                 }
-                setSelection(details);
+                setSelection(details.room);
                 setSpecial("");
               }}
             >
               Select room <ArrowRight size={15} />
-            </button>
+            </button>}
           </div>
         </Dialog>
       )}
@@ -2319,7 +2601,7 @@ export default function HotelPage() {
                 <dt>Check-in</dt>
                 <dd>
                   <time dateTime={cancellationRequest.check_in}>
-                    {dateLabel(cancellationRequest.check_in, true)}
+                    {dateLabel(cancellationRequest.check_in)}
                   </time>
                 </dd>
               </div>
@@ -2327,7 +2609,7 @@ export default function HotelPage() {
                 <dt>Check-out</dt>
                 <dd>
                   <time dateTime={cancellationRequest.check_out}>
-                    {dateLabel(cancellationRequest.check_out, true)}
+                    {dateLabel(cancellationRequest.check_out)}
                   </time>
                 </dd>
               </div>
@@ -2451,27 +2733,10 @@ export default function HotelPage() {
                 <CancellationDetails request={edit} />
               </div>
             )}
-            <label>
-              Check-in
-              <input
-                type="date"
-                required
-                value={edit.check_in}
-                onChange={(e) => setEdit({ ...edit, check_in: e.target.value })}
-              />
-            </label>
-            <label>
-              Check-out
-              <input
-                type="date"
-                required
-                min={plusDay(edit.check_in, 1)}
-                value={edit.check_out}
-                onChange={(e) =>
-                  setEdit({ ...edit, check_out: e.target.value })
-                }
-              />
-            </label>
+            <DateField label="Check-in" required value={edit.check_in}
+              onChange={(check_in) => setEdit({ ...edit, check_in })} />
+            <DateField label="Check-out" required min={plusDay(edit.check_in, 1)}
+              value={edit.check_out} onChange={(check_out) => setEdit({ ...edit, check_out })} />
             <label>
               Physical room
               <select
@@ -2545,13 +2810,13 @@ export default function HotelPage() {
             onSubmit={(e) => {
               e.preventDefault();
               action(async () => {
-                await api(`guests/${editGuest.guest_id}`, "PATCH", {
+                const { changed } = await api<{ changed: boolean }>(`guests/${editGuest.guest_id}`, "PATCH", {
                   fullName: editGuest.full_name,
                   email: editGuest.email,
                 });
                 setEditGuest(null);
                 refresh();
-                setMessage("Contact details updated");
+                setMessage(changed ? "Contact details updated" : "No changes to save");
               });
             }}
           >

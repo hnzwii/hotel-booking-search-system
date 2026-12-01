@@ -1,9 +1,18 @@
 import { useState } from "react";
+import { ActionHint } from "./action-hint";
 import {
   cancellationDetailsLimit,
   cancellationReasons,
 } from "@/lib/cancellation-reasons";
-import { money, type Booking, type CancellationPayment } from "./types";
+import { Dialog } from "./dialog";
+import {
+  bookingStatusLabel,
+  cancellationRequestLabel,
+  dateLabel,
+  money,
+  type Booking,
+  type CancellationPayment,
+} from "./types";
 
 const refundLabels = {
   pending: "Refund pending",
@@ -14,35 +23,148 @@ const refundLabels = {
 const paymentMethod = { card: "Card", kaspi_qr: "Kaspi QR" };
 const noRefund = "No payment was collected. No refund is needed";
 
+export function BookingStatusBadge({ booking }: { booking: Booking }) {
+  return (
+    <span
+      className={`badge ${booking.status}`}
+      role="group"
+      aria-label="Booking status"
+    >
+      {bookingStatusLabel(booking)}
+    </span>
+  );
+}
+
+function refundStatusLabel(payment?: CancellationPayment | null) {
+  if (!payment) return "No refund needed";
+  return payment.refund_status
+    ? refundLabels[payment.refund_status]
+    : "Refund status unavailable";
+}
+
+export function GuestCancellationSummary({ booking }: { booking: Booking }) {
+  const status = booking.cancellation_status;
+  if (!status) return null;
+  return (
+    <div className="guest-cancellation-summary">
+      <span className={`badge ${status === "pending" ? "pending" : status === "approved" ? "confirmed" : ""}`}>
+        Cancellation {cancellationRequestLabel(booking).toLowerCase()}
+      </span>
+      {status === "approved" && (
+        <span className="muted">{refundStatusLabel(booking.cancellation_payment)}</span>
+      )}
+    </div>
+  );
+}
+
+export function GuestCancellation({ booking }: { booking: Booking }) {
+  const [open, setOpen] = useState(false);
+  const status = booking.cancellation_status;
+  if (!status) return null;
+  const trigger = (descriptionId?: string) => (
+    <button
+      type="button"
+      className="button inactive-action cancellation-status-button"
+      aria-describedby={descriptionId}
+      onClick={() => setOpen(true)}
+    >
+      Cancellation status
+    </button>
+  );
+  return (
+    <>
+      {status === "pending" ? (
+        <ActionHint hint="You already requested cancellation">{trigger}</ActionHint>
+      ) : trigger()}
+      {open && (
+        <Dialog title="Cancellation details" onClose={() => setOpen(false)}>
+          <dl className="profile-details stay-details">
+            <div>
+              <dt>Booking</dt>
+              <dd>{booking.booking_id}</dd>
+            </div>
+            <div>
+              <dt>Cancellation request</dt>
+              <dd>{cancellationRequestLabel(booking)}</dd>
+            </div>
+            <div>
+              <dt>Check-in</dt>
+              <dd>{dateLabel(booking.check_in)}</dd>
+            </div>
+            <div>
+              <dt>Check-out</dt>
+              <dd>{dateLabel(booking.check_out)}</dd>
+            </div>
+          </dl>
+          <CancellationDetails request={booking} emphasizeRefund />
+        </Dialog>
+      )}
+    </>
+  );
+}
+
+export function CancellationReason({
+  request,
+}: {
+  request: Pick<Booking, "cancellation_reason" | "cancellation_details">;
+}) {
+  return (
+    <>
+      <div>
+        {request.cancellation_reason
+          ? cancellationReasons[request.cancellation_reason]
+          : "Reason not provided"}
+      </div>
+      {request.cancellation_details && (
+        <div className="cancellation-comment">{request.cancellation_details}</div>
+      )}
+    </>
+  );
+}
+
+export function StaffRefundStatus({
+  request,
+  needsAction,
+}: {
+  request: Pick<Booking, "cancellation_status" | "cancellation_payment">;
+  needsAction: boolean;
+}) {
+  if (request.cancellation_status !== "approved") return "—";
+  const payment = request.cancellation_payment;
+  if (!payment) return <span className="muted">No refund needed</span>;
+  return (
+    <>
+      <span className={needsAction ? "badge refund-needs-action" : undefined}>
+        {refundStatusLabel(payment)}
+      </span>
+      <small>
+        {money(payment.amount)} · {paymentMethod[payment.method]}
+      </small>
+    </>
+  );
+}
+
 export function CancellationDetails({
   request,
+  emphasizeRefund = false,
 }: {
   request: Pick<
     Booking,
     "cancellation_reason" | "cancellation_details" | "cancellation_payment"
   > &
     Partial<Pick<Booking, "cancellation_status">>;
+  emphasizeRefund?: boolean;
 }) {
-  const { cancellation_reason, cancellation_details, cancellation_payment } =
-    request;
+  const { cancellation_payment } = request;
   return (
     <div className="cancellation-details">
-      <div>
-        {cancellation_reason
-          ? cancellationReasons[cancellation_reason]
-          : "Reason not provided"}
-      </div>
-      {cancellation_details && (
-        <div className="cancellation-comment">{cancellation_details}</div>
-      )}
+      <CancellationReason request={request} />
       {request.cancellation_status === "approved" && (
         <div className="cancellation-refund">
           {cancellation_payment ? (
             <>
-              <strong>
-                {cancellation_payment.refund_status
-                  ? refundLabels[cancellation_payment.refund_status]
-                  : "Refund status unavailable"}
+              <strong className={emphasizeRefund && cancellation_payment.refund_status ? "badge cancelled staff-refund-badge" : undefined}>
+                {refundStatusLabel(cancellation_payment)}
               </strong>
               <div>
                 {money(cancellation_payment.amount)} ·{" "}
@@ -50,7 +172,7 @@ export function CancellationDetails({
               </div>
             </>
           ) : (
-            noRefund
+            refundStatusLabel()
           )}
         </div>
       )}
@@ -101,15 +223,14 @@ export function CancellationRefundPreview({
   );
 }
 
-export function ContactCancellationGuest({
+export function GuestContactInformation({
   guest,
 }: {
   guest: Pick<Booking, "email" | "phone">;
 }) {
   if (!guest.email && !guest.phone) return null;
   return (
-    <details>
-      <summary>Contact guest</summary>
+    <div>
       {guest.email && (
         <div>
           <a
@@ -126,7 +247,7 @@ export function ContactCancellationGuest({
           </a>
         </div>
       )}
-    </details>
+    </div>
   );
 }
 

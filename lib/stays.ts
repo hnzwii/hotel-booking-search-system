@@ -7,14 +7,31 @@ export type StayState = {
   checked_out_at: string | Date | null;
 };
 
+export type StayDates = { from: string; to: string };
+export const emptyStayDates: StayDates = { from: "", to: "" };
+
+export function overlapsStayDates(
+  booking: Pick<StayState, "check_in" | "check_out">,
+  { from, to }: StayDates,
+) {
+  return (
+    (!from || !to || from <= to) &&
+    (!from || booking.check_out > from) &&
+    (!to || booking.check_in <= to)
+  );
+}
+
+export function isDuringStay(booking: Pick<StayState, "check_in" | "check_out">, today: string) {
+  return booking.check_in <= today && today < booking.check_out;
+}
+
 export function isCurrentStay(booking: StayState, today: string) {
   return (
     booking.status === "confirmed" &&
     booking.cancellation_status !== "approved" &&
     Boolean(booking.checked_in_at) &&
     !booking.checked_out_at &&
-    booking.check_in <= today &&
-    today < booking.check_out
+    isDuringStay(booking, today)
   );
 }
 

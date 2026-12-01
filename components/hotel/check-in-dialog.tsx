@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { isDuringStay } from "@/lib/stays";
 import { Dialog } from "./dialog";
 import { api, dateLabel, type Room } from "./types";
 
@@ -84,8 +85,7 @@ export function CheckInDialog({
     }
   }
 
-  const duringStay =
-    booking && today >= booking.check_in && today < booking.check_out;
+  const duringStay = booking && isDuringStay(booking, today);
   return (
     <Dialog
       title={`Check in · ${bookingId}`}
@@ -140,11 +140,11 @@ export function CheckInDialog({
               )}
               <div>
                 <dt>Check-in</dt>
-                <dd>{dateLabel(booking.check_in, true)}</dd>
+                <dd>{dateLabel(booking.check_in)}</dd>
               </div>
               <div>
                 <dt>Check-out</dt>
-                <dd>{dateLabel(booking.check_out, true)}</dd>
+                <dd>{dateLabel(booking.check_out)}</dd>
               </div>
               <div>
                 <dt>Room type</dt>

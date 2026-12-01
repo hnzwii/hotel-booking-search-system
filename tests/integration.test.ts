@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { overlapsStayDates } from "../lib/stays";
 import pg from "pg";
 import type { RoomType } from "../components/hotel/types";
 import { SMTPServer } from "smtp-server";
@@ -219,6 +220,36 @@ await test("guest ownership and all server-side role boundaries", async () => {
   );
   const anonymous = new Browser();
   assert.equal((await anonymous.call("bookings")).status, 401);
+});
+await test("the public catalog lists active rooms and a guest can read the type of their own booked room", async () => {
+  const publicCatalog = await new Browser().call("room-catalog");
+  assert.equal(publicCatalog.status, 200);
+  assert.deepEqual(publicCatalog.data.types.map((r: RoomType) => r.type_code), ["STD", "DLX", "STE"]);
+  assert.ok(publicCatalog.data.types.every((r: RoomType) => r.is_active && !Object.hasOwn(r, "room_numbers")));
+  const owner = await guest.call("room-catalog?bookingId=" + bookingId);
+  assert.equal(owner.status, 200);
+  assert.equal(owner.data.types.length, 1);
+  const code = owner.data.types[0].type_code;
+  assert.equal((await other.call("room-catalog?bookingId=" + bookingId)).status, 404);
+  assert.equal((await new Browser().call("room-catalog?bookingId=" + bookingId)).status, 401);
+  await pool.query("UPDATE room_types SET is_active=false WHERE type_code=$1", [code]);
+  try {
+    assert.ok(!(await guest.call("room-catalog")).data.types.some((r: RoomType) => r.type_code === code));
+    const archived = await guest.call("room-catalog?bookingId=" + bookingId);
+    assert.equal(archived.status, 200);
+    assert.equal(archived.data.types[0].type_code, code);
+    assert.equal(archived.data.types[0].is_active, false);
+  } finally {
+    await pool.query("UPDATE room_types SET is_active=true WHERE type_code=$1", [code]);
+  }
+});
+await test("stay date filters include the last occupied night and exclude checkout", () => {
+  const booking = { check_in: "2026-11-10", check_out: "2026-11-14" };
+  assert.equal(overlapsStayDates(booking, { from: "2026-11-12", to: "2026-11-13" }), true);
+  assert.equal(overlapsStayDates(booking, { from: "2026-11-14", to: "2026-11-15" }), false);
+  assert.equal(overlapsStayDates(booking, { from: "", to: "2026-11-10" }), true);
+  assert.equal(overlapsStayDates(booking, { from: "2026-11-13", to: "" }), true);
+  assert.equal(overlapsStayDates(booking, { from: "2026-11-13", to: "2026-11-11" }), false);
 });
 await test("housekeeping response excludes guest and financial information", async () => {
   const created = await reception.call(
@@ -457,22 +488,73 @@ await test("manager can edit, cancel and cancellation frees availability", async
     409,
   );
 });
-await test("data steward needs explicit correction authorization and audit is recorded", async () => {
+await test("a saved guest change enables one correction grant without changing its existing expiry", async () => {
+  const admin = new Browser();
+  await admin.login("admin");
+  const endpoint = `guests/${guestId}`;
+  const findGuest = async (viewer: Browser) =>
+    (await viewer.call("guests")).data.guests.find(
+      (entry: { guest_id: string }) => entry.guest_id === guestId,
+    );
+  const authorize = (viewer: Browser) =>
+    viewer.call("correction-permissions", "POST", { guestId });
+  const expiresAt = async () =>
+    (await pool.query(
+      "SELECT expires_at::text FROM correction_permissions WHERE guest_id=$1",
+      [guestId],
+    )).rows[0]?.expires_at;
+  const original = await findGuest(manager);
   const changes = {
     fullName: "Anna Kim Updated",
     email: "anna.updated@example.test",
   };
+  assert.equal(original.correction_authorizable, false);
+  assert.equal((await authorize(manager)).status, 409);
   assert.equal(
-    (await steward.call(`guests/${guestId}`, "PATCH", changes)).status,
+    (await steward.call(endpoint, "PATCH", changes)).status,
     403,
   );
-  assert.equal(
-    (await manager.call("correction-permissions", "POST", { guestId })).status,
-    200,
+  assert.equal((await authorize(reception)).status, 403);
+  assert.equal((await manager.call(endpoint, "PATCH", {
+    fullName: original.full_name,
+    email: original.email,
+  })).data.changed, false);
+  assert.equal((await manager.call(endpoint, "PATCH", { ...changes, fullName: " " })).status, 400);
+  assert.equal((await findGuest(admin)).correction_authorizable, false);
+
+  const saved = await manager.call(endpoint, "PATCH", { ...changes, fullName: "Anna Kim Reviewed" });
+  assert.equal(saved.status, 200);
+  assert.equal(saved.data.changed, true);
+  assert.equal((await findGuest(manager)).correction_authorizable, true);
+  assert.equal(await expiresAt(), undefined);
+  assert.equal((await authorize(manager)).status, 200);
+  const granted = await expiresAt();
+  assert.equal((await findGuest(manager)).correction_allowed, true);
+  assert.equal((await findGuest(manager)).correction_authorizable, false);
+  assert.equal((await authorize(manager)).status, 409);
+  const { rows: [permission] } = await pool.query(
+    `SELECT expires_at BETWEEN now()+interval '23 hours 59 minutes'
+                          AND now()+interval '24 hours' AS valid_window
+     FROM correction_permissions WHERE guest_id=$1`,
+    [guestId],
+  );
+  assert.equal(permission.valid_window, true);
+  assert.equal((await steward.call(endpoint, "PATCH", changes)).status, 200);
+  assert.equal((await findGuest(manager)).correction_authorizable, false);
+  assert.equal((await admin.call(endpoint, "PATCH", { ...changes, fullName: "Anna Kim Reviewed Again" })).data.changed, true);
+  assert.equal(await expiresAt(), granted);
+  assert.equal((await findGuest(admin)).correction_authorizable, true);
+  assert.equal((await findGuest(admin)).correction_allowed, true);
+  const grants = await Promise.all([authorize(admin), authorize(manager)]);
+  assert.deepEqual(grants.map((grant) => grant.status).sort(), [200, 409]);
+  assert.equal((await findGuest(manager)).correction_authorizable, false);
+  await pool.query(
+    "UPDATE correction_permissions SET expires_at=now()-interval '1 second' WHERE guest_id=$1",
+    [guestId],
   );
   assert.equal(
-    (await steward.call(`guests/${guestId}`, "PATCH", changes)).status,
-    200,
+    (await steward.call(endpoint, "PATCH", changes)).status,
+    403,
   );
   const quality = (await steward.call("quality")).data;
   assert.ok(
@@ -737,6 +819,7 @@ await test("reception stay lifecycle and housekeeping readiness", async () => {
           "operational_status",
           "cleaning_status",
           "occupied",
+          "active_booking_id",
         ].includes(k),
       ),
     ),
@@ -941,7 +1024,13 @@ await test("optional guest country and phone can be saved and cleared", async ()
   );
   assert.ok(staffGuest);
   assert.equal(Object.hasOwn(staffGuest, "country"), false);
-  assert.equal(Object.hasOwn(staffGuest, "phone"), false);
+  assert.equal(staffGuest.phone, phone);
+  const stewardGuest = (await steward.call("guests")).data.guests.find(
+    (entry: { guest_id: string }) => entry.guest_id === saved.guest_id,
+  );
+  assert.ok(stewardGuest);
+  assert.equal(stewardGuest.email, saved.email);
+  assert.equal(Object.hasOwn(stewardGuest, "phone"), false);
 
   assert.equal((await patch({ country: "", phone: "  " })).status, 200);
   const cleared = await profile();
@@ -1182,6 +1271,14 @@ await test("reception reviews guest cancellation requests and only approval rele
     assert.equal(mine.cancellation_reason, expectedDetails.cancellation_reason);
     assert.equal(mine.cancellation_details, expectedDetails.cancellation_details);
     assert.equal(mine.cancellation_payment, null);
+    const historical = (await desk.call("cancellations?history=all")).data.requests.find(
+      (b: { booking_id: string }) => b.booking_id === id,
+    );
+    assert.equal(historical.guest_id, mine.guest_id);
+    assert.equal(historical.cancellation_status, decision);
+    assert.equal(historical.cancellation_details, expectedDetails.cancellation_details);
+    assert.equal(historical.phone, null);
+    assert.equal((await owner.call("cancellations?history=all")).status, 403);
     assert.equal(mine.room_number, null);
     assert.equal(mine.floor, null);
     assert.equal(
@@ -1590,7 +1687,10 @@ await test("the guest sees the Deluxe room assigned at reception throughout the 
   assert.equal(task.room_number, current.room_number);
   assert.equal(task.floor, current.floor);
   assert.equal(task.occupied, true);
-  assert.equal(board.find((room: { room_id: number }) => room.room_id === booking.room_id).occupied, false);
+  assert.equal(task.active_booking_id, booking.booking_id);
+  const vacant = board.find((room: { room_id: number }) => room.room_id === booking.room_id);
+  assert.equal(vacant.occupied, false);
+  assert.equal(vacant.active_booking_id, null);
   assert.equal(
     (await reception.call(`${endpoint}/check-out`, "POST")).status,
     200,

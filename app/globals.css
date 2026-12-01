@@ -215,7 +215,7 @@ input:disabled {
 .search-bar {
   display: grid;
   grid-template-columns:
-    repeat(2, minmax(0, 1.05fr)) minmax(0, 0.75fr) minmax(0, 1.15fr)
+    repeat(2, minmax(8.75rem, 1.05fr)) minmax(0, 0.75fr) minmax(0, 1.15fr)
     minmax(0, 0.9fr) minmax(0, 1.15fr) auto;
   gap: 8px 12px;
   align-items: end;
@@ -413,10 +413,83 @@ td small {
 .cancellation-refund {
   margin-top: 6px;
 }
+.stay-date-filter {
+  min-inline-size: 0;
+  margin: 8px 0;
+  padding: 8px 12px 12px;
+  border: 1px solid #e1e5dc;
+  border-radius: 12px;
+}
+.stay-date-filter legend { padding-inline: 6px; font-size: 14px; font-weight: 600; }
+.stay-date-fields { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; }
+.stay-date-fields .date-field { flex: 0 1 10rem; }
+.date-field { display: grid; gap: 5px; min-inline-size: 0; align-self: start; }
+.booking-date-controls .date-field { inline-size: 10rem; max-inline-size: 100%; }
+.date-field-control { display: grid; position: relative; }
+.date-field-control input[type="text"] {
+  grid-area: 1 / 1;
+  min-inline-size: 0;
+  padding-inline-start: 8px;
+  padding-inline-end: 36px;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.date-picker-button {
+  grid-area: 1 / 1;
+  justify-self: end;
+  inline-size: 34px;
+  border: 0;
+  border-radius: 0 10px 10px 0;
+  background: transparent;
+  color: #344e41;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.date-picker-button:hover { background: #edf0e9; }
+.date-field-control .native-date-picker {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+.date-field-error { color: #8e4036; }
+.booking-type-link { font-size: inherit; text-align: start; }
+.table-sort {
+  color: inherit;
+  font: inherit;
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  background: transparent;
+  border: 0;
+  padding: 2px 0;
+  cursor: pointer;
+}
+.table-sort span { opacity: 0.65; }
+th[aria-sort] .table-sort {
+  color: #235d47;
+  font-weight: 700;
+}
+th[aria-sort] .table-sort span { opacity: 1; }
+.table-order { margin: 0 0 8px; font-size: 13px; }
+.booking-date-controls { margin-bottom: 0; }
+tr[data-highlighted] > td { background: #e5f3ea; }
+tr[data-highlighted] > td:first-child { box-shadow: inset 3px 0 #327957; }
+.staff-table :is(th, td) { vertical-align: middle; }
 .table-actions {
   display: flex;
-  gap: 14px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
 }
+.staff-table .table-actions { min-inline-size: 9rem; }
+.staff-table .table-actions > button { white-space: normal; }
+.cancellation-table .table-actions .button { inline-size: 10rem; }
+.badge.badge-button { border: 1px solid currentColor; cursor: pointer; }
+.badge.badge-button:hover { text-decoration: underline; }
+.staff-refund-badge { white-space: normal; }
+.badge.refund-needs-action { border: 1px solid #a33e34; background: transparent; color: #8e4036; }
 .badge {
   display: inline-block;
   background: #edf0e9;
@@ -719,7 +792,6 @@ input, select, textarea { min-height: 44px; padding: 10px 12px; }
 th { background: #edf0e9; color: #344e41; font-weight: 650; }
 th, td { padding: 16px 14px; }
 tbody tr:hover { background: #f9f8f5; }
-.table-actions { flex-wrap: wrap; }
 .badge { border-radius: 999px; padding: 5px 10px; font-weight: 600; }
 .profile-details { gap: 16px; }
 .profile-details dd { font-weight: 550; }
@@ -786,17 +858,69 @@ dialog::backdrop { background: #18291f80; }
 .profile-shortcuts .button {justify-content:flex-start;white-space:normal;}
 .profile-shortcuts .button svg:last-child {margin-left:auto;}
 .guest-booking-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;}
-.guest-booking-card {min-width:0;display:flex;flex-direction:column;gap:12px;}
-.booking-card-head {display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;}
+.guest-booking-card {min-width:0;display:flex;flex-direction:column;gap:12px;overflow-wrap:anywhere;}
+.guest-booking-card[data-highlighted] { border-color: #327957; box-shadow: inset 3px 0 #327957; }
+.guest-booking-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; min-width: 0; }
+.guest-cancellation-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 13px; white-space: normal; }
+.history-cancellation { display: grid; gap: 8px; justify-items: start; }
+.booking-card-head {display:flex;align-items:flex-start;justify-content:space-between;gap:8px 12px;flex-wrap:wrap;}
+.guest-booking-card :is(h3,p,dl) { margin-block: 0; }
 .booking-id {overflow-wrap:anywhere;}
 .guest-booking-card dd small {display:block;font-weight:400;}
-.booking-card-actions {margin-top:auto;padding-top:14px;border-top:1px solid #e1e5dc;}
-.booking-card-actions .button {white-space:normal;}
+.booking-card-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 8px 12px;
+  margin-top: auto;
+  padding-top: 14px;
+  border-top: 1px solid #e1e5dc;
+}
+.booking-card-actions .button { inline-size: 100%; min-block-size: 44px; white-space: normal; }
+.button.inactive-action { background: #edf0ed; border-color: #c4ccc4; color: #48524a; }
+.button.inactive-action[aria-disabled="true"] { cursor: not-allowed; box-shadow: none; }
+.button.cancellation-status-button:hover { background: #e1e7e0; }
+.action-hint { position: relative; min-inline-size: 0; }
+.action-hint-message {
+  display: block;
+  position: absolute;
+  inset-inline-start: 0;
+  inset-block-end: 100%;
+  inline-size: max-content;
+  max-inline-size: min(16rem, 100%);
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: #32443a;
+  color: white;
+  font-size: .8125rem;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  visibility: hidden;
+  z-index: 2;
+}
+.action-hint:not([data-dismissed]):is(:hover, :has(:focus-visible)) .action-hint-message { visibility: visible; }
+@media (max-width: 760px), (hover: none) {
+  .booking-card-actions .button { min-block-size: 60px; padding: 7px 10px; }
+  .action-hint-message {
+    position: static;
+    inline-size: auto;
+    max-inline-size: none;
+    margin-block-start: 4px;
+    padding: 0;
+    color: #4d5d52;
+    background: transparent;
+    visibility: visible;
+  }
+}
+@media (max-width: 360px) {
+  .booking-card-actions { grid-template-columns: 1fr; }
+  .stay-date-fields .date-field { flex-basis: min(100%, 10rem); }
+}
 dialog .dialog-head {padding-bottom:14px;border-bottom:1px solid #e1e5dc;}
 dialog .booking-summary {overflow-wrap:anywhere;}
 dialog .stack img[alt="Demo QR"] {display:block;margin:14px auto;max-width:100%;height:auto;padding:12px;background:white;border:1px solid #e1e5dc;border-radius:12px;}
 dialog .demo-card {background:#f9f8f5;padding:16px;}
-@media(max-width:760px){.guest-booking-grid{grid-template-columns:1fr;}.profile-banner{padding:16px;}.booking-card-actions .button{flex:1 1 auto;}}
+@media(max-width:760px){.guest-booking-grid{grid-template-columns:1fr;}.profile-banner{padding:16px;}}
 
 .data-table { display: grid; gap: 12px; min-width: 0; }
 .table-controls, .table-pagination { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; }

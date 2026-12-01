@@ -75,9 +75,17 @@ export async function staffRequest(
     await requireUser(["admin", "manager", "reception", "housekeeping"]);
     return {
       rooms: (
-        await pool.query(`SELECT r.room_id,r.room_number,r.floor,r.operational_status,r.cleaning_status,
-      EXISTS(SELECT 1 FROM bookings b WHERE b.room_id=r.room_id AND b.status='confirmed' AND b.checked_in_at IS NOT NULL) AS occupied
-      FROM rooms r ORDER BY r.room_number`)
+        await pool.query(`
+          SELECT r.room_id,r.room_number,r.floor,r.operational_status,r.cleaning_status,
+            stay.booking_id IS NOT NULL AS occupied, stay.booking_id AS active_booking_id
+          FROM rooms r
+          LEFT JOIN LATERAL (
+            SELECT b.booking_id FROM bookings b
+            WHERE b.room_id=r.room_id AND b.status='confirmed' AND b.checked_in_at IS NOT NULL
+            ORDER BY b.checked_in_at DESC,b.booking_id
+            LIMIT 1
+          ) stay ON true
+          ORDER BY r.room_number`)
       ).rows,
     };
   }
