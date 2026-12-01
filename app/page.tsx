@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { StaffPanel } from "@/components/hotel/staff-panels";
 import { Dialog } from "@/components/hotel/dialog";
+import { CheckInDialog } from "@/components/hotel/check-in-dialog";
 import { GuestProfile } from "@/components/hotel/guest-profile";
 import { PaymentDialog } from "@/components/hotel/payment-dialog";
 import { cancellationUpdatesChannel } from "@/lib/payment-availability";
@@ -274,6 +275,7 @@ export default function HotelPage() {
     [quality, setQuality] = useState<Quality | null>(null),
     [finance, setFinance] = useState<FinanceDashboard | null>(null);
   const [edit, setEdit] = useState<Booking | null>(null),
+    [checkInBookingId, setCheckInBookingId] = useState<string | null>(null),
     [paymentBooking, setPaymentBooking] = useState<Booking | null>(null),
     [cancellationRequest, setCancellationRequest] = useState<Booking | null>(
       null,
@@ -1466,26 +1468,18 @@ export default function HotelPage() {
                               {b.status === "confirmed" && (
                                 <button
                                   className="text-button"
-                                  disabled={
-                                    busy ||
-                                    (!b.checked_in_at &&
-                                      (today < b.check_in ||
-                                        today >= b.check_out))
-                                  }
-                                  onClick={() =>
-                                    action(async () => {
-                                      await api(
-                                        `bookings/${b.booking_id}/${b.checked_in_at ? "check-out" : "check-in"}`,
-                                        "POST",
-                                      );
+                                  disabled={busy}
+                                  onClick={() => {
+                                    if (!b.checked_in_at) {
+                                      setCheckInBookingId(b.booking_id);
+                                      return;
+                                    }
+                                    void action(async () => {
+                                      await api(`bookings/${b.booking_id}/check-out`, "POST");
                                       refresh();
-                                      setMessage(
-                                        b.checked_in_at
-                                          ? "Guest checked out; room needs cleaning"
-                                          : "Guest checked in",
-                                      );
-                                    })
-                                  }
+                                      setMessage("Guest checked out; room needs cleaning");
+                                    });
+                                  }}
                                 >
                                   {b.checked_in_at ? "Check out" : "Check in"}
                                 </button>
@@ -2087,6 +2081,19 @@ export default function HotelPage() {
             </button>
           </form>
         </Dialog>
+      )}
+      {checkInBookingId && canReceive && (
+        <CheckInDialog
+          key={checkInBookingId}
+          bookingId={checkInBookingId}
+          today={today}
+          onClose={() => setCheckInBookingId(null)}
+          onConfirmed={() => {
+            setCheckInBookingId(null);
+            setMessage("Guest checked in");
+            refresh();
+          }}
+        />
       )}
       {paymentBooking && (
         <PaymentDialog

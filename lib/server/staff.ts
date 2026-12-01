@@ -108,6 +108,22 @@ export async function staffRequest(
     });
     return { ok: true };
   }
+  if (/^bookings\/[^/]+\/check-in$/.test(path) && method === "GET") {
+    await requireUser(["admin", "manager", "reception"]);
+    const { rows } = await pool.query(
+      `SELECT b.booking_id,b.check_in::text,b.check_out::text,b.status,b.checked_in_at,
+              g.first_name,g.last_name,g.full_name,g.email,g.phone,g.country,t.type_name
+       FROM bookings b JOIN guests g USING(guest_id)
+       JOIN rooms r USING(room_id) JOIN room_types t USING(type_code)
+       WHERE b.booking_id=$1`,
+      [path.split("/")[1]],
+    );
+    const booking = rows[0];
+    if (!booking) throw new HttpError(404, "Booking not found");
+    if (booking.status !== "confirmed" || booking.checked_in_at)
+      throw new HttpError(409, "This booking is no longer awaiting check-in");
+    return { booking };
+  }
   if (
     /^bookings\/[^/]+\/(check-in|check-out)$/.test(path) &&
     method === "POST"

@@ -851,6 +851,8 @@ await test("guest name parts round-trip without guessing legacy names", async ()
       await owner.call("profile", "PATCH", {
         firstName: "  Maria Jose  ",
         lastName: " de la Cruz ",
+        country: "Kazakhstan",
+        phone: "+7 701 123 4567",
       })
     ).status,
     200,
@@ -865,6 +867,21 @@ await test("guest name parts round-trip without guessing legacy names", async ()
   const bookings = (await owner.call("bookings")).data.bookings;
   assert.equal(bookings[0].full_name, updated.full_name);
 
+  const arrival = await reception.call("bookings", "POST", {
+    ...stay(146),
+    guestId: updated.guest_id,
+  }, randomUUID());
+  assert.equal(arrival.status, 201);
+  const checkInPath = `bookings/${arrival.data.booking.booking_id}/check-in`;
+  for (const browser of [owner, housekeeping, steward])
+    assert.equal((await browser.call(checkInPath)).status, 403);
+  const details = (await reception.call(checkInPath)).data.booking;
+  for (const field of ["first_name", "last_name", "full_name", "email", "country", "phone"])
+    assert.equal(details[field], updated[field]);
+  assert.equal(details.check_in, date(146));
+  assert.equal(details.check_out, date(148));
+  assert.equal(details.type_name, "Standard");
+
   const correctGuest = (fullName: string) =>
     manager.call(`guests/${updated.guest_id}`, "PATCH", {
       fullName,
@@ -877,6 +894,10 @@ await test("guest name parts round-trip without guessing legacy names", async ()
   assert.equal(corrected.full_name, "Maria J de la Cruz");
   assert.equal(corrected.first_name, null);
   assert.equal(corrected.last_name, null);
+  const legacy = (await reception.call(checkInPath)).data.booking;
+  assert.equal(legacy.full_name, corrected.full_name);
+  assert.equal(legacy.first_name, null);
+  assert.equal(legacy.last_name, null);
 });
 
 await test("optional guest country and phone can be saved and cleared", async () => {
