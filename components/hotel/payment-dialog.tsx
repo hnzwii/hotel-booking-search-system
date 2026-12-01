@@ -1,7 +1,11 @@
 import { useEffect, useState, type FormEvent } from "react";
 import qrcode from "qrcode-generator";
+import {
+  cancellationUpdatesChannel,
+  paymentCancellationBlock,
+} from "@/lib/payment-availability";
 import { Dialog } from "./dialog";
-import { api, money, type Booking } from "./types";
+import { api, dateLabel, money, type Booking } from "./types";
 
 type Method = "kaspi_qr" | "card";
 type Payment = {
@@ -18,17 +22,15 @@ function DemoQr({ paymentId }: { paymentId: string }) {
   return <img src={qr.createDataURL(5)} alt="Demo QR" />;
 }
 
-function DemoCardDetails({ editable = false }: { editable?: boolean }) {
+function DemoCardDetails() {
   return (
     <fieldset className="demo-card">
       <legend>Card information · Demo only</legend>
       <label>
         Cardholder name
         <input
-          defaultValue={editable ? undefined : "Demo Customer"}
           placeholder="Demo Customer"
-          readOnly={!editable}
-          required={editable}
+          required
           minLength={2}
           maxLength={100}
         />
@@ -36,10 +38,8 @@ function DemoCardDetails({ editable = false }: { editable?: boolean }) {
       <label>
         Card number
         <input
-          defaultValue={editable ? undefined : "•••• •••• •••• 0000"}
           placeholder="0000 0000 0000 0000"
-          readOnly={!editable}
-          required={editable}
+          required
           inputMode="numeric"
           maxLength={19}
           pattern="(?:0000000000000000|0000 0000 0000 0000)"
@@ -50,10 +50,8 @@ function DemoCardDetails({ editable = false }: { editable?: boolean }) {
         <label>
           Expiry date
           <input
-            defaultValue={editable ? undefined : "12/30"}
             placeholder="12/30"
-            readOnly={!editable}
-            required={editable}
+            required
             maxLength={5}
             pattern="(?:0[1-9]|1[0-2])/[0-9]{2}"
             title="Enter a future date in MM/YY format"
@@ -73,10 +71,8 @@ function DemoCardDetails({ editable = false }: { editable?: boolean }) {
           CVV
           <input
             type="password"
-            defaultValue={editable ? undefined : "000"}
             placeholder="123"
-            readOnly={!editable}
-            required={editable}
+            required
             inputMode="numeric"
             maxLength={3}
             pattern="[0-9]{3}"
@@ -91,69 +87,167 @@ function DemoCardDetails({ editable = false }: { editable?: boolean }) {
 export function PaymentDialog({
   booking,
   onClose,
+  onConfirmed,
 }: {
   booking: Booking;
   onClose: () => void;
+  onConfirmed: () => void;
 }) {
-  const [method, setMethod] = useState<Method>("kaspi_qr");
+  const [method, setMethod] = useState<Method | null>(null);
   const [payment, setPayment] = useState<Payment | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [loadAttempt, setLoadAttempt] = useState(0);
+  const [demoConfirmation, setDemoConfirmation] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
+  const [paymentBlock, setPaymentBlock] = useState<string | null>(null);
+  const activePayment = payment?.method === method ? payment : null;
+  const total = booking.total ?? payment?.amount;
 
   useEffect(() => {
     let active = true;
-    api<{ payments: Payment[] }>(
-      `payments?bookingId=${encodeURIComponent(booking.booking_id)}`,
-    )
-      .then(({ payments }) => {
-        if (active)
-          setPayment(
-            payments.find(
-              (item) => item.status === "pending" || item.status === "paid",
-            ) ?? null,
-          );
+    let checking = true;
+    let checkAgain = false;
+    const getDetails = () =>
+      api<{
+        payments: Payment[];
+        demoConfirmation: boolean;
+        paymentBlock: string | null;
+      }>(`payments?bookingId=${encodeURIComponent(booking.booking_id)}`);
+
+    getDetails()
+      .then(({ payments, demoConfirmation, paymentBlock }) => {
+        if (!active) return;
+        const existing = payments.find(
+          (item) => item.status === "pending" || item.status === "paid",
+        );
+        setPayment(existing ?? null);
+        setMethod(existing?.method ?? null);
+        setDemoConfirmation(demoConfirmation);
+        setPaymentBlock(paymentBlock);
       })
       .catch(() => {
-        if (active)
-          setError(
-            "Could not load the existing payment. You can retry by selecting a method.",
-          );
+        if (!active) return;
+        setLoadFailed(true);
+        setError("Could not load payment details. Please try again.");
       })
       .finally(() => {
         if (active) setLoading(false);
+        finishCheck();
       });
+
+    function finishCheck() {
+      checking = false;
+      if (active && checkAgain) {
+        checkAgain = false;
+        void checkAvailability();
+      }
+    }
+
+    async function checkAvailability(afterCancellation = false) {
+      if (checking) {
+        checkAgain ||= afterCancellation;
+        return;
+      }
+      checking = true;
+      try {
+        const details = await getDetails();
+        if (active) setPaymentBlock(details.paymentBlock);
+      } catch {
+        // Payment mutations still check the current booking under a lock.
+      } finally {
+        finishCheck();
+      }
+    }
+    function checkOnReturn() {
+      if (document.visibilityState === "visible") void checkAvailability();
+    }
+    const updates =
+      typeof BroadcastChannel === "undefined"
+        ? null
+        : new BroadcastChannel(cancellationUpdatesChannel);
+    if (updates)
+      updates.onmessage = ({ data }) => {
+        if (data === booking.booking_id) void checkAvailability(true);
+      };
+    window.addEventListener("focus", checkOnReturn);
+    document.addEventListener("visibilitychange", checkOnReturn);
     return () => {
       active = false;
+      updates?.close();
+      window.removeEventListener("focus", checkOnReturn);
+      document.removeEventListener("visibilitychange", checkOnReturn);
     };
-  }, [booking.booking_id]);
+  }, [booking.booking_id, loadAttempt]);
 
-  async function submit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
+  async function submit(action: () => Promise<void>) {
     setSubmitting(true);
     setError("");
     try {
-      const result = await api<{ payment: Payment }>("payments", "POST", {
-        bookingId: booking.booking_id,
-        method,
-      });
-      setPayment(result.payment);
+      await action();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not start payment.");
+      const message =
+        e instanceof Error &&
+        !(e instanceof TypeError || e instanceof SyntaxError)
+          ? e.message
+          : "Could not process the payment. Please try again.";
+      if (
+        message === paymentCancellationBlock("pending") ||
+        message === paymentCancellationBlock("approved")
+      ) {
+        setPaymentBlock(message);
+      } else {
+        setError(message);
+      }
     } finally {
       setSubmitting(false);
     }
   }
 
+  function startPayment(nextMethod: Method) {
+    return submit(async () => {
+      const result = await api<{ payment: Payment }>("payments", "POST", {
+        bookingId: booking.booking_id,
+        method: nextMethod,
+        changeMethod: true,
+      });
+      setPayment(result.payment);
+    });
+  }
+
+  function continueWithCard(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    void startPayment("card");
+  }
+
+  function choose(nextMethod: Method) {
+    setMethod(nextMethod);
+    setError("");
+    if (nextMethod === "kaspi_qr" && payment?.method !== nextMethod)
+      void startPayment(nextMethod);
+  }
+
   return (
-    <Dialog title="Payment" onClose={onClose}>
+    <Dialog
+      title="Payment"
+      onClose={() => {
+        if (!submitting) onClose();
+      }}
+    >
       <div className="booking-summary">
         <div>
           <p>Booking {booking.booking_id}</p>
-          <strong>{money(payment?.amount ?? booking.total ?? 0)}</strong>
+          <p>
+            {booking.type_name} · {dateLabel(booking.check_in, true)} –{" "}
+            {dateLabel(booking.check_out, true)}
+          </p>
+          <strong>
+            {total === undefined ? "Total unavailable" : money(total)}
+          </strong>
         </div>
       </div>
-      {error && (
+      {error && !paymentBlock && (
         <p className="notice error" role="alert">
           {error}
         </p>
@@ -162,62 +256,129 @@ export function PaymentDialog({
         <p className="muted" role="status">
           Loading payment…
         </p>
-      ) : payment ? (
+      ) : paymentBlock ? (
+        <p className="notice error" role="alert">
+          {paymentBlock}
+        </p>
+      ) : loadFailed ? (
+        <button
+          className="button secondary"
+          type="button"
+          onClick={() => {
+            setLoading(true);
+            setLoadFailed(false);
+            setError("");
+            setLoadAttempt((attempt) => attempt + 1);
+          }}
+        >
+          Retry loading payment
+        </button>
+      ) : payment?.status === "paid" ? (
         <div className="stack">
-          {payment.status === "pending" ? (
-            <>
-              <h3 role="status">Awaiting payment</h3>
-              {payment.method === "kaspi_qr" ? (
-                <div>
-                  <h4>Kaspi QR · Demo QR</h4>
-                  <DemoQr paymentId={payment.payment_id} />
-                </div>
-              ) : (
-                <DemoCardDetails />
-              )}
-              <p className="muted">
-                This demo leaves the booking and payment pending. No money is
-                collected.
-              </p>
-            </>
-          ) : (
-            <p role="status">This payment is no longer pending.</p>
-          )}
-          <p className="muted payment-reference">
-            Payment ID {payment.payment_id}
-          </p>
-          <button className="button secondary" type="button" onClick={onClose}>
+          <p role="status">Payment confirmed</p>
+          <button
+            className="button secondary"
+            type="button"
+            onClick={onConfirmed}
+          >
             Back to bookings
           </button>
         </div>
-      ) : (
-        <form className="stack" autoComplete="off" onSubmit={submit}>
-          <label>
-            Payment method
-            <select
-              value={method}
-              onChange={(e) =>
-                setMethod(e.target.value === "card" ? "card" : "kaspi_qr")
-              }
+      ) : method === null ? (
+        <div className="stack">
+          <h3>Choose a payment method</h3>
+          <div className="profile-actions">
+            <button
+              className="button"
+              type="button"
+              onClick={() => choose("card")}
             >
-              <option value="kaspi_qr">Kaspi QR</option>
-              <option value="card">Card</option>
-            </select>
-          </label>
-          {method === "card" && <DemoCardDetails editable />}
-          <p className="muted">
-            {method === "card"
-              ? "Use the sample values shown in the form. Only the demo card number is accepted."
-              : "Demo payment. No money is collected."}
-          </p>
-          <button className="button" disabled={submitting}>
-            {submitting
-              ? "Starting payment…"
-              : method === "card"
-                ? "Confirm payment"
-                : "Continue"}
-          </button>
-        </form>
+              Card
+            </button>
+            <button
+              className="button secondary"
+              type="button"
+              onClick={() => choose("kaspi_qr")}
+            >
+              Kaspi QR
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="stack">
+          <div className="flex items-center justify-between gap-3">
+            <h3>{method === "card" ? "Card" : "Kaspi QR"}</h3>
+            <button
+              className="button small secondary"
+              type="button"
+              disabled={submitting}
+              onClick={() => {
+                setMethod(null);
+                setError("");
+              }}
+            >
+              Back
+            </button>
+          </div>
+          <p role="status">Awaiting payment</p>
+          <p className="muted">Demo payment. No money is collected.</p>
+          {activePayment ? (
+            <>
+              {method === "kaspi_qr" && (
+                <DemoQr paymentId={activePayment.payment_id} />
+              )}
+              <p className="muted payment-reference">
+                Payment ID {activePayment.payment_id}
+              </p>
+              {demoConfirmation && (
+                <>
+                  <p className="muted">
+                    Local test mode. This simulates a successful payment.
+                  </p>
+                  <button
+                    className="button"
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => {
+                      void submit(async () => {
+                        await api(
+                          `payments/${activePayment.payment_id}/demo-confirm`,
+                          "POST",
+                          { method },
+                        );
+                        onConfirmed();
+                      });
+                    }}
+                  >
+                    {submitting ? "Confirming…" : "Confirm demo payment"}
+                  </button>
+                </>
+              )}
+            </>
+          ) : method === "card" ? (
+            <form
+              className="stack"
+              autoComplete="off"
+              onSubmit={continueWithCard}
+            >
+              <DemoCardDetails />
+              <p className="muted">Use the sample values shown in the form.</p>
+              <button className="button" disabled={submitting}>
+                {submitting ? "Starting payment…" : "Continue with Card"}
+              </button>
+            </form>
+          ) : submitting ? (
+            <p role="status">Opening QR…</p>
+          ) : (
+            <button
+              className="button"
+              type="button"
+              onClick={() => void startPayment("kaspi_qr")}
+            >
+              Retry opening QR
+            </button>
+          )}
+        </div>
       )}
     </Dialog>
   );

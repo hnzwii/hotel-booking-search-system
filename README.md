@@ -91,7 +91,9 @@ Guest contact email and account sign-in email are separate. Editing a contact do
 - A room with pending or confirmed bookings ending after today cannot be put under maintenance until those bookings are moved or cancelled.
 - Booking history is preserved. Foreign keys restrict deletion of referenced parent records.
 
-Guests can open **Pay** from **My bookings** to create or resume a demo payment. Kaspi QR encodes the demo payment ID. The Card form validates sample entries in the browser and accepts only the demo card number shown in the form. The booking and payment stay pending. A manager or administrator can cancel a pending booking from **Bookings**. Account verification and password changes use email.
+**My bookings** sorts guest bookings newest first. **Pay** opens the method chooser or resumes a pending payment. Use **Back** to switch between Card and Kaspi QR for the same booking. The server keeps one active payment and calculates the total from the booking. Kaspi QR encodes the demo payment ID. The Card form accepts the sample card number shown in the form and keeps the test card fields in the browser.
+
+The booking stays **Awaiting payment** while choosing a method or opening the QR. For a local test stand, set `DEMO_PAYMENT_CONFIRMATION=true` in `.env` and restart the server. **Confirm demo payment** is available with a loopback app origin and database URL. It records the simulated payment and confirms the booking together. A manager or administrator can cancel a pending booking from **Bookings**. Account verification and password changes use email.
 
 ## Project structure
 
