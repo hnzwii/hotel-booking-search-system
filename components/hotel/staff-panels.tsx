@@ -1,12 +1,11 @@
 "use client";
 import { useEffect, useState } from "react";
-import { api, roles, type User } from "./types";
+import { Dialog } from "./dialog";
+import { api, roles, type Room, type User } from "./types";
 type Account = Pick<User, "account_id" | "email" | "role"> & {
   is_active: boolean;
 };
-type CleaningRoom = {
-  room_id: number;
-  room_number: string;
+type CleaningRoom = Pick<Room, "room_id" | "room_number" | "floor"> & {
   operational_status: string;
   cleaning_status: "dirty" | "cleaning" | "clean";
   occupied: boolean;
@@ -21,6 +20,8 @@ export function StaffPanel({
 }) {
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [rooms, setRooms] = useState<CleaningRoom[]>([]);
+  const [taskRoomId, setTaskRoomId] = useState<number | null>(null);
+  const task = rooms.find((room) => room.room_id === taskRoomId);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -175,7 +176,8 @@ export function StaffPanel({
           <table>
             <thead>
               <tr>
-                <th>Room</th>
+                <th>Room number</th>
+                <th>Floor</th>
                 <th>Occupancy</th>
                 <th>Condition</th>
                 <th>Cleaning</th>
@@ -185,7 +187,16 @@ export function StaffPanel({
             <tbody>
               {rooms.map((r) => (
                 <tr key={r.room_id}>
-                  <td>{r.room_number}</td>
+                  <td>
+                    <button
+                      className="text-button"
+                      aria-label={`Room ${r.room_number}`}
+                      onClick={() => setTaskRoomId(r.room_id)}
+                    >
+                      {r.room_number}
+                    </button>
+                  </td>
+                  <td>{r.floor ?? "Not recorded"}</td>
                   <td>{r.occupied ? "Occupied" : "Vacant"}</td>
                   <td>{r.operational_status}</td>
                   <td>{r.cleaning_status}</td>
@@ -209,6 +220,32 @@ export function StaffPanel({
             </tbody>
           </table>
         </div>
+      )}
+      {mode === "housekeeping" && task && (
+        <Dialog title="Cleaning task" onClose={() => setTaskRoomId(null)}>
+          <dl className="profile-details stay-details">
+            <div>
+              <dt>Room number</dt>
+              <dd>{task.room_number}</dd>
+            </div>
+            <div>
+              <dt>Floor</dt>
+              <dd>{task.floor ?? "Not recorded"}</dd>
+            </div>
+            <div>
+              <dt>Occupancy</dt>
+              <dd>{task.occupied ? "Occupied" : "Vacant"}</dd>
+            </div>
+            <div>
+              <dt>Condition</dt>
+              <dd>{task.operational_status}</dd>
+            </div>
+            <div>
+              <dt>Cleaning</dt>
+              <dd>{task.cleaning_status}</dd>
+            </div>
+          </dl>
+        </Dialog>
       )}
     </div>
   );

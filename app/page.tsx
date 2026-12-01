@@ -1382,6 +1382,9 @@ export default function HotelPage() {
                             (staff || isCurrentStay(b, today)) ? (
                               <>
                                 <strong>№ {b.room_number}</strong>
+                                {user?.role === "housekeeping" && (
+                                  <small>{b.floor === null ? "Floor not recorded" : `Floor ${b.floor}`}</small>
+                                )}
                                 <small>{b.booking_id}</small>
                               </>
                             ) : (

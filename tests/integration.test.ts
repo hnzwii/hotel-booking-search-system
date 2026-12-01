@@ -1520,6 +1520,12 @@ await test("the guest sees the Deluxe room assigned at reception throughout the 
   assert.equal(current.room_id, target.room_id);
   assert.equal(current.room_number, "402-D");
   assert.equal(current.floor, 4);
+  const board = (await housekeeping.call("housekeeping")).data.rooms;
+  const task = board.find((room: { room_id: number }) => room.room_id === current.room_id);
+  assert.equal(task.room_number, current.room_number);
+  assert.equal(task.floor, current.floor);
+  assert.equal(task.occupied, true);
+  assert.equal(board.find((room: { room_id: number }) => room.room_id === booking.room_id).occupied, false);
   assert.equal(
     (await reception.call(`${endpoint}/check-out`, "POST")).status,
     200,
