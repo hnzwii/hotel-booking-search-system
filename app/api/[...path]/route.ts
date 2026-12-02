@@ -20,6 +20,7 @@ import {
   demoPaymentConfirmationEnabled,
   getPayment,
   getPayments,
+  getSavedCards,
 } from "@/lib/server/payments";
 import {
   availableRoom,
@@ -371,6 +372,7 @@ async function handle(
               ])
             ).rows[0]
           : null,
+        paymentCards: await getSavedCards(actor),
       });
     if (path === "profile" && method === "PATCH") {
       await requireUser(["guest"]);

@@ -21,6 +21,13 @@ type Profile = {
   phone: string | null;
 };
 
+type PaymentCard = {
+  card_holder: string | null;
+  card_last4: string;
+  card_expiry: string | null;
+  last_used_at: string;
+};
+
 function profileDetails(profile: Profile | null) {
   return {
     firstName: profile?.first_name ?? "",
@@ -48,6 +55,7 @@ export function GuestProfile({
   const [profile, setProfile] = useState<Profile | null>(null);
   const [details, setDetails] = useState(() => profileDetails(null));
   const [bookings, setBookings] = useState<Booking[] | null>(null);
+  const [paymentCards, setPaymentCards] = useState<PaymentCard[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -93,12 +101,15 @@ export function GuestProfile({
     }
     async function load() {
       const [profileResult] = await Promise.allSettled([
-        api<{ profile: Profile | null }>("profile"),
+        api<{ profile: Profile | null; paymentCards?: PaymentCard[] }>(
+          "profile",
+        ),
         loadBookings(),
       ]);
       if (!active) return;
       if (profileResult.status === "fulfilled") {
         setProfile(profileResult.value.profile);
+        setPaymentCards(profileResult.value.paymentCards ?? []);
         setDetails(profileDetails(profileResult.value.profile));
       } else {
         setError("Could not load your guest details.");
@@ -377,6 +388,52 @@ export function GuestProfile({
                 Find a room
               </button>
             </>
+          )}
+        </section>
+        <section className="panel" aria-labelledby="payment-info">
+          <h2 id="payment-info">Payment info</h2>
+          {loading ? (
+            <p role="status" className="muted">
+              Loading payment info…
+            </p>
+          ) : paymentCards === null ? (
+            <p className="muted">Could not load your payment info.</p>
+          ) : paymentCards.length === 0 ? (
+            <p className="muted">
+              No saved cards. Cards you pay with appear here.
+            </p>
+          ) : (
+            paymentCards.map((card) => (
+              <dl
+                className="profile-details stay-details"
+                key={`${card.card_holder}-${card.card_last4}-${card.card_expiry}`}
+              >
+                <div>
+                  <dt>Card</dt>
+                  <dd>•••• •••• •••• {card.card_last4}</dd>
+                </div>
+                {card.card_holder && (
+                  <div>
+                    <dt>Cardholder</dt>
+                    <dd>{card.card_holder}</dd>
+                  </div>
+                )}
+                {card.card_expiry && (
+                  <div>
+                    <dt>Expiry</dt>
+                    <dd>{card.card_expiry}</dd>
+                  </div>
+                )}
+                <div>
+                  <dt>Last used</dt>
+                  <dd>
+                    <time dateTime={card.last_used_at}>
+                      {dateTimeLabel(card.last_used_at, hotelTimeZone)}
+                    </time>
+                  </dd>
+                </div>
+              </dl>
+            ))
           )}
         </section>
       </div>

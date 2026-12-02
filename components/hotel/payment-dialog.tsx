@@ -8,6 +8,12 @@ import { Dialog } from "./dialog";
 import { api, dateLabel, money, type Booking } from "./types";
 
 type Method = "kaspi_qr" | "card";
+type SavedCard = {
+  card_id: string;
+  card_holder: string | null;
+  card_last4: string;
+  card_expiry: string | null;
+};
 type Payment = {
   payment_id: string;
   amount: string;
@@ -29,6 +35,7 @@ function DemoCardDetails() {
       <label>
         Cardholder name
         <input
+          name="cardHolder"
           placeholder="Demo Customer"
           required
           minLength={2}
@@ -38,18 +45,20 @@ function DemoCardDetails() {
       <label>
         Card number
         <input
+          name="cardNumber"
           placeholder="0000 0000 0000 0000"
           required
           inputMode="numeric"
           maxLength={19}
-          pattern="(?:0000000000000000|0000 0000 0000 0000)"
-          title="Use the demo number 0000 0000 0000 0000"
+          pattern="(?:[0-9]{4} ?){3}[0-9]{4}"
+          title="Enter a 16-digit card number"
         />
       </label>
       <div className="inline-form">
         <label>
           Expiry date
           <input
+            name="cardExpiry"
             placeholder="12/30"
             required
             maxLength={5}
@@ -102,6 +111,8 @@ export function PaymentDialog({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [paymentBlock, setPaymentBlock] = useState<string | null>(null);
+  const [savedCards, setSavedCards] = useState<SavedCard[]>([]);
+  const [cardChoice, setCardChoice] = useState("new");
   const activePayment = payment?.method === method ? payment : null;
   const total = booking.total ?? payment?.amount;
 
@@ -114,11 +125,13 @@ export function PaymentDialog({
         payments: Payment[];
         demoConfirmation: boolean;
         paymentBlock: string | null;
+        savedCards?: SavedCard[];
       }>(`payments?bookingId=${encodeURIComponent(booking.booking_id)}`);
 
     getDetails()
-      .then(({ payments, demoConfirmation, paymentBlock }) => {
+      .then(({ payments, demoConfirmation, paymentBlock, savedCards }) => {
         if (!active) return;
+        setSavedCards(savedCards ?? []);
         const existing = payments.find(
           (item) => item.status === "pending" || item.status === "paid",
         );
@@ -205,12 +218,18 @@ export function PaymentDialog({
     }
   }
 
-  function startPayment(nextMethod: Method) {
+  function startPayment(
+    nextMethod: Method,
+    card?:
+      | { card: { holder: string; number: string; expiry: string } }
+      | { savedCardId: string },
+  ) {
     return submit(async () => {
       const result = await api<{ payment: Payment }>("payments", "POST", {
         bookingId: booking.booking_id,
         method: nextMethod,
         changeMethod: true,
+        ...card,
       });
       setPayment(result.payment);
     });
@@ -218,7 +237,19 @@ export function PaymentDialog({
 
   function continueWithCard(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    void startPayment("card");
+    if (cardChoice !== "new") {
+      void startPayment("card", { savedCardId: cardChoice });
+      return;
+    }
+    // Only the holder, number and expiry go to the server; the CVV stays in the browser.
+    const form = new FormData(e.currentTarget);
+    void startPayment("card", {
+      card: {
+        holder: String(form.get("cardHolder") ?? ""),
+        number: String(form.get("cardNumber") ?? ""),
+        expiry: String(form.get("cardExpiry") ?? ""),
+      },
+    });
   }
 
   function choose(nextMethod: Method) {
@@ -361,8 +392,44 @@ export function PaymentDialog({
               autoComplete="off"
               onSubmit={continueWithCard}
             >
-              <DemoCardDetails />
-              <p className="muted">Use the sample values shown in the form.</p>
+              {savedCards.length > 0 && (
+                <fieldset className="demo-card card-choice">
+                  <legend>Pay with</legend>
+                  <label>
+                    <input
+                      type="radio"
+                      name="cardChoice"
+                      value="new"
+                      checked={cardChoice === "new"}
+                      onChange={() => setCardChoice("new")}
+                    />
+                    New card
+                  </label>
+                  {savedCards.map((card) => (
+                    <label key={card.card_id}>
+                      <input
+                        type="radio"
+                        name="cardChoice"
+                        value={card.card_id}
+                        checked={cardChoice === card.card_id}
+                        onChange={() => setCardChoice(card.card_id)}
+                      />
+                      •••• {card.card_last4}
+                      {card.card_holder && ` · ${card.card_holder}`}
+                      {card.card_expiry && ` · ${card.card_expiry}`}
+                    </label>
+                  ))}
+                </fieldset>
+              )}
+              {cardChoice === "new" && (
+                <>
+                  <DemoCardDetails />
+                  <p className="muted">
+                    Any 16-digit card number works. Only the last four digits
+                    are saved.
+                  </p>
+                </>
+              )}
               <button className="button" disabled={submitting}>
                 {submitting ? "Starting payment…" : "Continue with Card"}
               </button>

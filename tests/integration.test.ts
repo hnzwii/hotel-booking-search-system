@@ -1484,6 +1484,134 @@ await test("guest bookings are newest first and demo confirmation is atomic and 
     200,
   );
 });
+await test("card payments accept any 16 digits and save masked details to the profile", async () => {
+  const payer = new Browser();
+  await payer.register("Card Payer");
+  const created = await payer.call("bookings", "POST", stay(300), randomUUID());
+  assert.equal(created.status, 201);
+  const bookingId = created.data.booking.booking_id;
+  const pay = (card: unknown) =>
+    payer.call("payments", "POST", { bookingId, method: "card", card });
+
+  assert.equal((await pay({ holder: "Card Payer", number: "1234 5678", expiry: "12/30" })).status, 400);
+  assert.equal((await pay({ holder: "Card Payer", number: "1234 5678 9012 345a", expiry: "12/30" })).status, 400);
+  const started = await pay({
+    holder: "Card Payer",
+    number: "1234 5678 9012 3456",
+    expiry: "12/30",
+  });
+  assert.equal(started.status, 201);
+  assert.equal(started.data.payment.card_last4, "3456");
+  assert.deepEqual((await payer.call("profile")).data.paymentCards, []);
+
+  const stored = await pool.query(
+    "SELECT row_to_json(p)::text AS row FROM payments p WHERE payment_id=$1",
+    [started.data.payment.payment_id],
+  );
+  assert.ok(!stored.rows[0].row.includes("1234567890123456"));
+
+  assert.equal(
+    (
+      await payer.call(
+        `payments/${started.data.payment.payment_id}/demo-confirm`,
+        "POST",
+        { method: "card" },
+      )
+    ).status,
+    200,
+  );
+  const cards = (await payer.call("profile")).data.paymentCards;
+  assert.equal(cards.length, 1);
+  assert.equal(cards[0].card_last4, "3456");
+  assert.equal(cards[0].card_holder, "Card Payer");
+  assert.equal(cards[0].card_expiry, "12/30");
+  assert.deepEqual((await guest.call("profile")).data.paymentCards.filter(
+    (card: { card_last4: string }) => card.card_last4 === "3456",
+  ), []);
+});
+await test("profile keeps the last three cards by first use and saved cards can pay", async () => {
+  const payer = new Browser();
+  await payer.register("Saved Card Payer");
+  let offset = 400;
+  const payWith = async (details: object) => {
+    offset += 10;
+    const created = await payer.call("bookings", "POST", stay(offset), randomUUID());
+    assert.equal(created.status, 201);
+    const bookingId = created.data.booking.booking_id;
+    const started = await payer.call("payments", "POST", {
+      bookingId,
+      method: "card",
+      ...details,
+    });
+    assert.equal(started.status, 201, JSON.stringify(started.data));
+    const confirmed = await payer.call(
+      `payments/${started.data.payment.payment_id}/demo-confirm`,
+      "POST",
+      { method: "card" },
+    );
+    assert.equal(confirmed.status, 200);
+    return { bookingId, payment: started.data.payment };
+  };
+  const newCard = (last4: string) => ({
+    card: { holder: "Saved Card Payer", number: `111122223333${last4}`, expiry: "11/31" },
+  });
+  const listed = async () =>
+    ((await payer.call("profile")).data.paymentCards as { card_last4: string }[])
+      .map((card) => card.card_last4);
+
+  for (const last4 of ["1111", "2222", "3333"]) await payWith(newCard(last4));
+  assert.deepEqual(await listed(), ["3333", "2222", "1111"]);
+  // Paying again with a card already in the list does not move it.
+  await payWith(newCard("1111"));
+  assert.deepEqual(await listed(), ["3333", "2222", "1111"]);
+  await payWith(newCard("4444"));
+  assert.deepEqual(await listed(), ["4444", "3333", "2222"]);
+
+  // The payment dialog gets the same three cards and can pay with one of them.
+  const pending = await payer.call("bookings", "POST", stay(offset + 10), randomUUID());
+  const pendingId = pending.data.booking.booking_id;
+  const details = await payer.call("payments?bookingId=" + pendingId);
+  const saved = details.data.savedCards as { card_id: string; card_last4: string }[];
+  assert.deepEqual(saved.map((card) => card.card_last4), ["4444", "3333", "2222"]);
+  const choice = saved.find((card) => card.card_last4 === "2222")!;
+
+  const stranger = new Browser();
+  await stranger.register("Saved Card Stranger");
+  const strangerBooking = await stranger.call("bookings", "POST", stay(offset + 20), randomUUID());
+  assert.equal(
+    (await stranger.call("payments", "POST", {
+      bookingId: strangerBooking.data.booking.booking_id,
+      method: "card",
+      savedCardId: choice.card_id,
+    })).status,
+    404,
+  );
+  assert.equal(
+    (await payer.call("payments", "POST", {
+      bookingId: pendingId,
+      method: "card",
+      savedCardId: choice.card_id,
+      ...newCard("5555"),
+    })).status,
+    400,
+  );
+
+  offset += 10;
+  const started = await payer.call("payments", "POST", {
+    bookingId: pendingId,
+    method: "card",
+    savedCardId: choice.card_id,
+  });
+  assert.equal(started.status, 201);
+  assert.equal(started.data.payment.card_last4, "2222");
+  assert.equal(started.data.payment.card_holder, "Saved Card Payer");
+  assert.equal(started.data.payment.card_expiry, "11/31");
+  assert.equal(
+    (await payer.call(`payments/${started.data.payment.payment_id}/demo-confirm`, "POST", { method: "card" })).status,
+    200,
+  );
+  assert.deepEqual(await listed(), ["4444", "3333", "2222"]);
+});
 await test("pending cancellation blocks payment and preserves legacy declined behavior", async () => {
   for (const decision of ["rejected", "approved"] as const) {
     const created = await guest.call(
