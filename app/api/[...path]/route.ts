@@ -16,7 +16,10 @@ import {
 } from "@/lib/server/bookings";
 import {
   confirmDemoPayment,
+  confirmQrPayment,
   createPayment,
+  getQrPayment,
+  issueQrLink,
   demoPaymentConfirmationEnabled,
   getPayment,
   getPayments,
@@ -229,6 +232,11 @@ async function handle(
         ).rows,
       });
     }
+    // Public QR payment page: the unguessable link token is the only credential.
+    if (/^qr-payments\/[^/]+$/.test(path) && method === "GET")
+      return json(await getQrPayment(path.split("/")[1]));
+    if (/^qr-payments\/[^/]+\/confirm$/.test(path) && method === "POST")
+      return json(await confirmQrPayment(path.split("/")[1]));
     const actor = await requireUser();
     if (path === "rooms/availability" && method === "GET") {
       await requireUser(["admin", "manager", "reception"]);
@@ -669,6 +677,10 @@ async function handle(
       return json(
         await confirmDemoPayment(actor, path.split("/")[1], await body()),
       );
+    }
+    if (/^payments\/[^/]+\/qr-link$/.test(path) && method === "POST") {
+      await requireUser(bookingRoles);
+      return json(await issueQrLink(actor, path.split("/")[1]), 201);
     }
     if (/^payments\/[^/]+$/.test(path) && method === "GET") {
       await requireUser(bookingRoles);

@@ -660,6 +660,45 @@ dialog::backdrop {
 .demo-card .inline-form {
   margin-top: 0;
 }
+.pay-page {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 20px;
+  min-height: 100vh;
+  padding: 32px 16px;
+}
+.pay-page .brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.pay-page .brand small {
+  display: block;
+  font-size: 11px;
+  font-weight: 400;
+  letter-spacing: 0.04em;
+}
+.pay-card .profile-details {
+  margin: 0;
+}
+.pay-card {
+  display: grid;
+  gap: 12px;
+  width: min(100%, 440px);
+}
+.pay-card h1 {
+  font-size: 26px;
+}
+.qr-panel {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  text-align: center;
+}
+.qr-panel .button {
+  width: 100%;
+}
 .demo-card.card-choice {
   gap: 0;
   padding: 0;

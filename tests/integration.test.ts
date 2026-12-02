@@ -1612,6 +1612,94 @@ await test("profile keeps the last three cards by first use and saved cards can 
   );
   assert.deepEqual(await listed(), ["4444", "3333", "2222"]);
 });
+await test("QR payment links are public, single use, replaced on reopen and expire", async () => {
+  const payer = new Browser();
+  await payer.register("QR Payer");
+  const anonymous = new Browser();
+  let offset = 500;
+  const kaspiPayment = async () => {
+    offset += 10;
+    const created = await payer.call("bookings", "POST", stay(offset), randomUUID());
+    assert.equal(created.status, 201);
+    const bookingId = created.data.booking.booking_id;
+    const payment = await payer.call("payments", "POST", { bookingId, method: "kaspi_qr" });
+    assert.equal(payment.status, 201);
+    return { bookingId, paymentId: payment.data.payment.payment_id as string };
+  };
+  const issue = async (paymentId: string) => {
+    const link = await payer.call(`payments/${paymentId}/qr-link`, "POST");
+    assert.equal(link.status, 201, JSON.stringify(link.data));
+    return link.data as { token: string; url: string; expiresIn: number };
+  };
+  const view = (token: string) => anonymous.call(`qr-payments/${token}`);
+  const confirm = (token: string) => anonymous.call(`qr-payments/${token}/confirm`, "POST");
+  const bookingStatus = async (bookingId: string) =>
+    (await pool.query("SELECT status FROM bookings WHERE booking_id=$1", [bookingId])).rows[0].status;
+
+  const { bookingId, paymentId } = await kaspiPayment();
+  const first = await issue(paymentId);
+  assert.equal(first.url, `${base}/pay/${first.token}`);
+  assert.equal(first.expiresIn, 600);
+  const stored = await pool.query(
+    "SELECT qr_token_hash FROM payments WHERE payment_id=$1",
+    [paymentId],
+  );
+  assert.notEqual(stored.rows[0].qr_token_hash, first.token);
+
+  // No sign-in is needed to view the page.
+  const opened = await view(first.token);
+  assert.equal(opened.status, 200);
+  assert.equal(opened.data.payment.booking_id, bookingId);
+  assert.ok(opened.data.payment.expires_in > 590 && opened.data.payment.expires_in <= 600);
+  assert.equal((await view("not-a-real-token")).status, 404);
+
+  // Reopening the QR generates a new page and the old link stops working.
+  const second = await issue(paymentId);
+  assert.notEqual(second.token, first.token);
+  assert.equal((await view(first.token)).status, 404);
+  assert.equal((await confirm(first.token)).status, 404);
+
+  // Another guest cannot issue a link for this payment.
+  const stranger = new Browser();
+  await stranger.register("QR Stranger");
+  assert.equal((await stranger.call(`payments/${paymentId}/qr-link`, "POST")).status, 404);
+
+  // The button works once; afterwards the link is gone.
+  const results = await Promise.all([confirm(second.token), confirm(second.token)]);
+  assert.deepEqual(results.map(({ status }) => status).sort(), [200, 404]);
+  assert.equal(await bookingStatus(bookingId), "confirmed");
+  assert.equal((await payer.call(`payments/${paymentId}`)).data.payment.status, "paid");
+  assert.equal((await view(second.token)).status, 404);
+  assert.equal((await confirm(second.token)).status, 404);
+  assert.equal((await payer.call(`payments/${paymentId}/qr-link`, "POST")).status, 409);
+  const audits = await pool.query(
+    "SELECT count(*)::int AS count FROM audit_log WHERE action='payment.qr_confirm' AND entity_id=$1",
+    [paymentId],
+  );
+  assert.equal(audits.rows[0].count, 1);
+
+  // Links expire after ten minutes.
+  const late = await kaspiPayment();
+  const expiring = await issue(late.paymentId);
+  await pool.query(
+    "UPDATE payments SET qr_expires_at = now() - interval '1 second' WHERE payment_id=$1",
+    [late.paymentId],
+  );
+  assert.equal((await view(expiring.token)).status, 404);
+  assert.equal((await confirm(expiring.token)).status, 404);
+  assert.equal(await bookingStatus(late.bookingId), "pending");
+
+  // Switching to card ends the link, and card payments cannot get one.
+  const fresh = await issue(late.paymentId);
+  const switched = await payer.call("payments", "POST", {
+    bookingId: late.bookingId,
+    method: "card",
+    changeMethod: true,
+  });
+  assert.equal(switched.status, 200);
+  assert.equal((await view(fresh.token)).status, 404);
+  assert.equal((await payer.call(`payments/${late.paymentId}/qr-link`, "POST")).status, 409);
+});
 await test("pending cancellation blocks payment and preserves legacy declined behavior", async () => {
   for (const decision of ["rejected", "approved"] as const) {
     const created = await guest.call(

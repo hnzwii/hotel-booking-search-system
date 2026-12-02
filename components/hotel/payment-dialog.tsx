@@ -4,6 +4,7 @@ import {
   cancellationUpdatesChannel,
   paymentCancellationBlock,
 } from "@/lib/payment-availability";
+import { deadlineFrom, formatRemaining, useCountdown } from "./countdown";
 import { Dialog } from "./dialog";
 import { api, dateLabel, money, type Booking } from "./types";
 
@@ -21,11 +22,158 @@ type Payment = {
   status: string;
 };
 
-function DemoQr({ paymentId }: { paymentId: string }) {
+function DemoQr({ url }: { url: string }) {
   const qr = qrcode(0, "M");
-  qr.addData(`BIS Hotel demo payment: ${paymentId}`);
+  qr.addData(url);
   qr.make();
   return <img src={qr.createDataURL(5)} alt="Demo QR" />;
+}
+
+type QrLink = { token: string; url: string; deadline: number };
+
+const errorMessage = (e: unknown, fallback: string) =>
+  e instanceof Error && !(e instanceof TypeError || e instanceof SyntaxError)
+    ? e.message
+    : fallback;
+
+// Every time the QR is shown a new one-time payment page is generated; the old
+// link stops working. The page and QR expire after ten minutes.
+function QrPayment({
+  paymentId,
+  onConfirmed,
+  onBlocked,
+}: {
+  paymentId: string;
+  onConfirmed: () => void;
+  onBlocked: (message: string) => void;
+}) {
+  const [link, setLink] = useState<QrLink | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const [error, setError] = useState("");
+  const [confirming, setConfirming] = useState(false);
+  const remaining = useCountdown(link?.deadline ?? null);
+  const expired = link !== null && remaining === 0;
+
+  useEffect(() => {
+    let active = true;
+    setLink(null);
+    setError("");
+    // Deferred so React's development double-mount issues only one link;
+    // a second, overlapping request would replace the link being shown.
+    const start = window.setTimeout(async () => {
+      try {
+        const { token, url, expiresIn } = await api<{
+          token: string;
+          url: string;
+          expiresIn: number;
+        }>(`payments/${paymentId}/qr-link`, "POST");
+        if (active) setLink({ token, url, deadline: deadlineFrom(expiresIn) });
+      } catch (e) {
+        if (!active) return;
+        const message = errorMessage(
+          e,
+          "Could not open the QR. Please try again.",
+        );
+        if (
+          message === paymentCancellationBlock("pending") ||
+          message === paymentCancellationBlock("approved")
+        )
+          onBlocked(message);
+        else setError(message);
+      }
+    }, 0);
+    return () => {
+      active = false;
+      window.clearTimeout(start);
+    };
+  }, [paymentId, attempt, onBlocked]);
+
+  // Notice when the payment is confirmed from the QR page on another device.
+  useEffect(() => {
+    if (!link || expired) return;
+    let active = true;
+    const timer = window.setInterval(async () => {
+      try {
+        const { payment } = await api<{ payment: { status: string } }>(
+          `payments/${paymentId}`,
+        );
+        if (active && payment.status === "paid") onConfirmed();
+      } catch {
+        // Try again on the next tick.
+      }
+    }, 3000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [link, expired, paymentId, onConfirmed]);
+
+  async function confirmDemo() {
+    if (!link) return;
+    setConfirming(true);
+    setError("");
+    try {
+      // Same request as the "Confirm QR payment" button on the QR page.
+      await api(`qr-payments/${encodeURIComponent(link.token)}/confirm`, "POST");
+      onConfirmed();
+    } catch (e) {
+      setError(errorMessage(e, "Could not confirm the payment. Please try again."));
+    } finally {
+      setConfirming(false);
+    }
+  }
+
+  const newQr = (
+    <button
+      className="button"
+      type="button"
+      onClick={() => setAttempt((value) => value + 1)}
+    >
+      Generate new QR
+    </button>
+  );
+
+  return (
+    <div className="qr-panel">
+      {error && (
+        <p className="notice error" role="alert">
+          {error}
+        </p>
+      )}
+      {!link ? (
+        error ? newQr : <p role="status">Opening QR…</p>
+      ) : expired ? (
+        <>
+          <p role="alert" className="notice error">
+            This QR has expired.
+          </p>
+          {newQr}
+        </>
+      ) : (
+        <>
+          <DemoQr url={link.url} />
+          <p className="muted">
+            Scan to open the payment page, or{" "}
+            <a href={link.url} target="_blank" rel="noreferrer">
+              open it in a new tab
+            </a>
+            .
+          </p>
+          <p className="muted" role="timer">
+            QR expires in {formatRemaining(remaining)}
+          </p>
+          <button
+            className="button"
+            type="button"
+            disabled={confirming}
+            onClick={() => void confirmDemo()}
+          >
+            {confirming ? "Confirming…" : "Confirm demo payment"}
+          </button>
+        </>
+      )}
+    </div>
+  );
 }
 
 function DemoCardDetails() {
@@ -353,11 +501,19 @@ export function PaymentDialog({
           </div>
           <p role="status">Awaiting payment</p>
           <p className="muted">Demo payment. No money is collected.</p>
-          {activePayment ? (
+          {activePayment && method === "kaspi_qr" ? (
             <>
-              {method === "kaspi_qr" && (
-                <DemoQr paymentId={activePayment.payment_id} />
-              )}
+              <QrPayment
+                paymentId={activePayment.payment_id}
+                onConfirmed={onConfirmed}
+                onBlocked={setPaymentBlock}
+              />
+              <p className="muted payment-reference">
+                Payment ID {activePayment.payment_id}
+              </p>
+            </>
+          ) : activePayment ? (
+            <>
               <p className="muted payment-reference">
                 Payment ID {activePayment.payment_id}
               </p>
