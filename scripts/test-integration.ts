@@ -21,6 +21,7 @@ const db = new EmbeddedPostgres({
   port: dbPort,
   persistent: false,
   authMethod: "scram-sha-256",
+  initdbFlags: ["--encoding=UTF8"],
   postgresFlags: ["-h", "127.0.0.1"],
   onLog: () => {},
   onError: () => {},

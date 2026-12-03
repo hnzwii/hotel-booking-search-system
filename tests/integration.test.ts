@@ -144,6 +144,20 @@ await test("financial dashboard is restricted to managers and admins", async () 
   assert.equal(dashboard.data.roomTypes.length, 3);
   assert.equal(dashboard.data.monthly.length, 12);
   assert.equal(dashboard.data.payments.length, 0);
+  assert.equal(dashboard.data.analytics.metrics.booking_count, 0);
+  assert.equal(dashboard.data.analytics.metrics.cancelled_count, 0);
+  assert.equal(dashboard.data.analytics.metrics.collected_revenue, "0.00");
+  assert.equal(dashboard.data.analytics.metrics.pending_payments, "0.00");
+  assert.equal(dashboard.data.analytics.revenueSeries.length, 30);
+  assert.equal(dashboard.data.analytics.granularity, "day");
+  assert.equal(
+    (await manager.call(`finance?from=${date(1)}&to=${today}`)).status,
+    400,
+  );
+  assert.equal(
+    (await manager.call(`finance?from=2027-02-30&to=${today}`)).status,
+    400,
+  );
   assert.equal((await guest.call("finance")).status, 403);
   assert.equal((await reception.call("finance")).status, 403);
 });
@@ -293,6 +307,26 @@ await test("payment is owned, priced from the booking and safe to retry", async 
         row.booking_id === bookingId && row.status === "pending",
     ),
   );
+  const period = await manager.call(`finance?from=${today}&to=${today}`);
+  assert.equal(period.data.analytics.metrics.booking_count, 2);
+  assert.equal(period.data.analytics.metrics.cancelled_count, 0);
+  assert.equal(period.data.analytics.metrics.collected_revenue, "0.00");
+  assert.equal(period.data.analytics.metrics.pending_payments, "50000.00");
+  assert.equal(
+    period.data.analytics.bookingStatuses.find(
+      (row: { status: string }) => row.status === "pending",
+    ).booking_count,
+    1,
+  );
+  assert.equal(
+    period.data.analytics.revenueSeries[0].paid_amount,
+    "0.00",
+  );
+  const outsidePeriod = await manager.call(
+    `finance?from=${date(1)}&to=${date(1)}`,
+  );
+  assert.equal(outsidePeriod.data.analytics.metrics.booking_count, 0);
+  assert.equal(outsidePeriod.data.analytics.metrics.pending_payments, "0.00");
   const currentMonth = dashboard.data.monthly.find(
     (row: { month: string }) => row.month === today.slice(0, 7),
   );

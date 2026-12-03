@@ -37,6 +37,11 @@ const credentials = z.object({
 });
 const json = (data: unknown, status = 200) =>
   Response.json(data, { status, headers: { "Cache-Control": "no-store" } });
+function shiftDate(value: string, days: number) {
+  const date = new Date(`${value}T00:00:00.000Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
 async function handle(
   request: Request,
   { params }: { params: Promise<{ path: string[] }> },
@@ -180,6 +185,17 @@ async function handle(
       await requireUser(["admin", "manager"]);
       const today = hotelToday();
       const timezone = process.env.HOTEL_TIMEZONE || "Asia/Almaty";
+      const from = dateValue.parse(
+        url.searchParams.get("from") ?? shiftDate(today, -29),
+      );
+      const to = dateValue.parse(url.searchParams.get("to") ?? today);
+      if (from > to)
+        throw new HttpError(400, "Period start must not be after its end");
+      const periodDays =
+        (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) /
+          86_400_000 +
+        1;
+      const granularity = periodDays <= 62 ? "day" : "week";
       const [summary, roomTypes, payments, monthly] = await Promise.all([
         pool.query(
           `SELECT
@@ -288,11 +304,100 @@ async function handle(
           [today, timezone],
         ),
       ]);
+      const [periodSummary, revenueSeries, revenueByRoomType, bookingStatuses] =
+        await Promise.all([
+          pool.query(
+            `SELECT
+              (SELECT count(*)::int FROM bookings
+                WHERE created_at >= ($1::date::timestamp AT TIME ZONE $3)
+                  AND created_at < (($2::date + 1)::timestamp AT TIME ZONE $3)
+              ) AS booking_count,
+              (SELECT count(*)::int FROM bookings
+                WHERE status='cancelled'
+                  AND created_at >= ($1::date::timestamp AT TIME ZONE $3)
+                  AND created_at < (($2::date + 1)::timestamp AT TIME ZONE $3)
+              ) AS cancelled_count,
+              COALESCE((SELECT sum(amount) FROM payments
+                WHERE status='paid'
+                  AND created_at >= ($1::date::timestamp AT TIME ZONE $3)
+                  AND created_at < (($2::date + 1)::timestamp AT TIME ZONE $3)
+              ),0)::numeric(14,2)::text AS collected_revenue,
+              COALESCE((SELECT sum(amount) FROM payments
+                WHERE status='pending'
+                  AND created_at >= ($1::date::timestamp AT TIME ZONE $3)
+                  AND created_at < (($2::date + 1)::timestamp AT TIME ZONE $3)
+              ),0)::numeric(14,2)::text AS pending_payments`,
+            [from, to, timezone],
+          ),
+          pool.query(
+            `WITH buckets AS (
+              SELECT generate_series(
+                date_trunc($4, $1::date::timestamp),
+                date_trunc($4, $2::date::timestamp),
+                CASE WHEN $4='day' THEN interval '1 day' ELSE interval '1 week' END
+              )::date AS bucket
+            ),
+            totals AS (
+              SELECT date_trunc($4, p.created_at AT TIME ZONE $3)::date AS bucket,
+                COALESCE(sum(p.amount) FILTER (WHERE p.status='paid'),0)
+                  ::numeric(14,2)::text AS paid_amount,
+                count(*) FILTER (WHERE p.status='paid')::int AS paid_transactions
+              FROM payments p
+              WHERE p.created_at >= ($1::date::timestamp AT TIME ZONE $3)
+                AND p.created_at < (($2::date + 1)::timestamp AT TIME ZONE $3)
+              GROUP BY 1
+            )
+            SELECT to_char(b.bucket,'YYYY-MM-DD') AS bucket,
+              COALESCE(t.paid_amount,'0.00') AS paid_amount,
+              COALESCE(t.paid_transactions,0)::int AS paid_transactions
+            FROM buckets b LEFT JOIN totals t USING (bucket)
+            ORDER BY b.bucket`,
+            [from, to, timezone, granularity],
+          ),
+          pool.query(
+            `SELECT rt.type_code,rt.type_name,
+              COALESCE(sum(p.amount),0)::numeric(14,2)::text AS paid_amount
+            FROM room_types rt
+            LEFT JOIN rooms r USING (type_code)
+            LEFT JOIN bookings b ON b.room_id=r.room_id
+            LEFT JOIN payments p ON p.booking_id=b.booking_id AND p.status='paid'
+              AND p.created_at >= ($1::date::timestamp AT TIME ZONE $3)
+              AND p.created_at < (($2::date + 1)::timestamp AT TIME ZONE $3)
+            GROUP BY rt.type_code,rt.type_name
+            ORDER BY rt.type_name`,
+            [from, to, timezone],
+          ),
+          pool.query(
+            `WITH statuses(status) AS (
+              VALUES ('pending'),('confirmed'),('cancelled'),('completed')
+            ),
+            totals AS (
+              SELECT status,count(*)::int AS booking_count
+              FROM bookings
+              WHERE created_at >= ($1::date::timestamp AT TIME ZONE $3)
+                AND created_at < (($2::date + 1)::timestamp AT TIME ZONE $3)
+              GROUP BY status
+            )
+            SELECT statuses.status,COALESCE(totals.booking_count,0)::int AS booking_count
+            FROM statuses LEFT JOIN totals USING (status)
+            ORDER BY statuses.status`,
+            [from, to, timezone],
+          ),
+        ]);
       return json({
         summary: summary.rows[0],
         roomTypes: roomTypes.rows,
         payments: payments.rows,
         monthly: monthly.rows,
+        analytics: {
+          from,
+          to,
+          granularity,
+          metrics: periodSummary.rows[0],
+          revenueSeries: revenueSeries.rows,
+          revenueByRoomType: revenueByRoomType.rows,
+          bookingStatuses: bookingStatuses.rows,
+        },
       });
     }
     if (path === "profile" && method === "GET")
