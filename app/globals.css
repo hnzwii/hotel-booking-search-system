@@ -721,8 +721,8 @@ dialog::backdrop { background: #18291f80; }
   .button { transition: none; }
 }
 
-.guest-shell .brand { display:flex; align-items:center; gap:12px; }
-.guest-shell .brand small { display:block; font-size:11px; font-weight:400; letter-spacing:.04em; }
+.guest-shell .brand, .staff-shell .brand { display:flex; align-items:center; gap:12px; }
+.guest-shell .brand small, .staff-shell .brand small { display:block; font-size:11px; font-weight:400; letter-spacing:.04em; }
 .stay-hero { display:flex; align-items:center; justify-content:space-between; gap:24px; background:linear-gradient(115deg,#344e41,#526d58); color:#fff; padding:clamp(24px,5vw,56px); border-radius:20px; margin-bottom:22px; }
 .stay-hero h2 { color:#fff; font-size:clamp(28px,4vw,46px); line-height:1.15; margin:12px 0; }
 .stay-hero p { color:#edf0e9; }
@@ -761,3 +761,58 @@ dialog .booking-summary {overflow-wrap:anywhere;}
 dialog .stack img[alt="Demo QR"] {display:block;margin:14px auto;max-width:100%;height:auto;padding:12px;background:white;border:1px solid #e1e5dc;border-radius:12px;}
 dialog .demo-card {background:#f9f8f5;padding:16px;}
 @media(max-width:760px){.guest-booking-grid{grid-template-columns:1fr;}.profile-banner{padding:16px;}.booking-card-actions .button{flex:1 1 auto;}}
+
+/* Language switch (EN / RU / KZ) */
+.topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.language-switch {
+  display: inline-flex;
+  padding: 2px;
+  border: 1px solid #d5dccf;
+  border-radius: 999px;
+  background: #fff;
+}
+.language-switch button {
+  min-width: 36px;
+  min-height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: #59675e;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+}
+.language-switch button:hover {
+  color: #344e41;
+}
+.language-switch button.active {
+  background: #344e41;
+  color: #fff;
+}
+.language-switch button:focus-visible {
+  outline: 2px solid #344e41;
+  outline-offset: 2px;
+}
+@media (max-width: 440px) {
+  .topbar-actions {
+    gap: 8px;
+  }
+  .language-switch button {
+    min-width: 30px;
+    padding: 0 7px;
+  }
+}
+.details-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  width: fit-content;
+  white-space: nowrap;
+}
