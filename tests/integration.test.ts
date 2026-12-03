@@ -3,6 +3,9 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { SMTPServer } from "smtp-server";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { kk, ru } from "../lib/translations";
 const base = process.env.TEST_BASE_URL!;
 if (!base)
   throw new Error(
@@ -1094,6 +1097,63 @@ await test("reception reviews guest cancellation requests and only approval rele
       decision === "approved" ? before : before - 1,
     );
   }
+});
+await test("every interface text has Russian and Kazakh translations", () => {
+  const files = (dir: string): string[] =>
+    readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
+      entry.isDirectory()
+        ? files(join(dir, entry.name))
+        : /\.tsx?$/.test(entry.name)
+          ? [join(dir, entry.name)]
+          : [],
+    );
+  const literal = String.raw`"((?:[^"\\]|\\.)*)"`;
+  const patterns = [
+    new RegExp(String.raw`\bt\(\s*` + literal, "g"),
+    new RegExp(
+      String.raw`\btc\([^,]+,\s*` + literal + String.raw`\s*,\s*` + literal,
+      "g",
+    ),
+    new RegExp(String.raw`HttpError\(\s*\d+\s*,\s*` + literal, "g"),
+    new RegExp(String.raw`error:\s*` + literal, "g"),
+  ];
+  const keys = new Set<string>();
+  for (const file of [
+    ...files("app"),
+    ...files("components/hotel"),
+    ...files("lib/server"),
+  ]) {
+    const source = readFileSync(file, "utf8");
+    for (const pattern of patterns)
+      for (const match of source.matchAll(pattern))
+        keys.add(JSON.parse(`"${match[match.length - 1]}"`));
+  }
+  const labels = readFileSync("components/hotel/types.ts", "utf8");
+  for (const name of ["cancellationLabels", "roles", "statuses"]) {
+    const body = labels.match(
+      new RegExp(`const ${name}[^=]*=\\s*\\{([\\s\\S]*?)\\n\\};`),
+    )?.[1];
+    assert.ok(body, `${name} labels not found`);
+    for (const match of body.matchAll(new RegExp(":\\s*" + literal, "g")))
+      keys.add(JSON.parse(`"${match[1]}"`));
+  }
+  assert.ok(keys.size > 250, `only ${keys.size} texts found`);
+  const placeholders = (text: string) =>
+    [...new Set(text.match(/\{\w+\}/g) ?? [])].sort().join();
+  for (const [language, dictionary] of Object.entries({ ru, kk })) {
+    const missing = [...keys].filter((key) => !(key in dictionary));
+    assert.deepEqual(missing, [], `${language} is missing translations`);
+    for (const [key, value] of Object.entries(dictionary))
+      for (const form of value.split("|"))
+        assert.equal(
+          placeholders(form),
+          placeholders(key),
+          `${language}: ${key}`,
+        );
+  }
+  for (const [key, value] of Object.entries(ru))
+    if (value.includes("|"))
+      assert.equal(value.split("|").length, 3, `ru plural forms: ${key}`);
 });
 await pool.end();
 await new Promise<void>((resolve) => smtp.close(resolve));
