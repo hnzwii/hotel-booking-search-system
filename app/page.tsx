@@ -15,6 +15,7 @@ import {
   UserRound,
 } from "lucide-react";
 import { StaffPanel } from "@/components/hotel/staff-panels";
+import { FinanceCharts } from "@/components/hotel/finance-charts";
 import { Dialog } from "@/components/hotel/dialog";
 import { GuestProfile } from "@/components/hotel/guest-profile";
 import { PaymentDialog } from "@/components/hotel/payment-dialog";
@@ -126,6 +127,35 @@ type FinanceDashboard = {
     paid_amount: string;
     pending_amount: string;
   }[];
+  analytics: {
+    from: string;
+    to: string;
+    granularity: "day" | "week";
+    metrics: {
+      booking_count: number;
+      cancelled_count: number;
+      collected_revenue: string;
+      pending_payments: string;
+    };
+    revenueSeries: {
+      bucket: string;
+      paid_amount: string;
+      paid_transactions: number;
+    }[];
+    revenueByRoomType: {
+      type_code: string;
+      type_name: string;
+      paid_amount: string;
+    }[];
+    bookingStatuses: { status: string; booking_count: number }[];
+    forecast: {
+      available: boolean;
+      amount: string | null;
+      bucket: string | null;
+      historyPeriods: number;
+      samplePeriods: number;
+    };
+  };
 };
 
 function RoomGallery({ room }: { room: DetailedRoom }) {
@@ -281,6 +311,10 @@ export default function HotelPage() {
   const [requests, setRequests] = useState<CancellationRow[]>([]);
   const [bookings, setBookings] = useState<Booking[]>([]),
     [arrival, setArrival] = useState(""),
+    [financeFrom, setFinanceFrom] = useState(""),
+    [financeTo, setFinanceTo] = useState(""),
+    [financeFromInput, setFinanceFromInput] = useState(""),
+    [financeToInput, setFinanceToInput] = useState(""),
     [rooms, setRooms] = useState<Room[]>([]),
     [inventory, setInventory] = useState<RoomType[]>([]),
     [guests, setGuests] = useState<Guest[]>([]),
@@ -371,6 +405,11 @@ export default function HotelPage() {
       );
     }
     setToday(data.today);
+    const defaultFrom = plusDay(data.today, -29);
+    setFinanceFrom((value) => value || defaultFrom);
+    setFinanceTo((value) => value || data.today);
+    setFinanceFromInput((value) => value || defaultFrom);
+    setFinanceToInput((value) => value || data.today);
     setCheckIn((v) => v || data.today);
     setCheckOut((v) => v || plusDay(data.today, 1));
     setReady(true);
@@ -397,6 +436,7 @@ export default function HotelPage() {
   }, []);
   useEffect(() => {
     if (!user || tab === "profile") return;
+    if (tab === "finance" && (!financeFrom || !financeTo)) return;
     let active = true;
     setDataLoading(true);
     setError("");
@@ -427,7 +467,9 @@ export default function HotelPage() {
         if (active) setQuality(d);
       }
       if (tab === "finance") {
-        const d = await api<FinanceDashboard>("finance");
+        const d = await api<FinanceDashboard>(
+          `finance?from=${financeFrom}&to=${financeTo}`,
+        );
         if (active) setFinance(d);
       }
     }
@@ -441,7 +483,7 @@ export default function HotelPage() {
     return () => {
       active = false;
     };
-  }, [tab, user, arrival, revision]);
+  }, [tab, user, arrival, revision, financeFrom, financeTo]);
   async function search(e: FormEvent) {
     e.preventDefault();
     const request = ++searchRequest.current;
@@ -942,21 +984,103 @@ export default function HotelPage() {
           )}
           {tab === "finance" && finance && !dataLoading && (
             <>
+              <div className="panel finance-filter">
+                <form
+                  className="finance-filter-form"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    if (
+                      !financeFromInput ||
+                      !financeToInput ||
+                      financeFromInput > financeToInput
+                    ) {
+                      setError("The period start must not be after its end.");
+                      return;
+                    }
+                    setError("");
+                    setFinanceFrom(financeFromInput);
+                    setFinanceTo(financeToInput);
+                  }}
+                >
+                  <label>
+                    From
+                    <input
+                      type="date"
+                      required
+                      value={financeFromInput}
+                      onChange={(event) =>
+                        setFinanceFromInput(event.target.value)
+                      }
+                    />
+                  </label>
+                  <label>
+                    To
+                    <input
+                      type="date"
+                      required
+                      value={financeToInput}
+                      onChange={(event) =>
+                        setFinanceToInput(event.target.value)
+                      }
+                    />
+                  </label>
+                  <button className="button small" disabled={busy}>
+                    Apply period
+                  </button>
+                </form>
+                <p className="muted">
+                  This period applies to the four summary cards and charts;
+                  room performance is current, the payments table shows the
+                  latest records, and the monthly table shows the last 12
+                  months.
+                </p>
+                <p className="muted">
+                  Inclusive hotel-local dates ({dateLabel(finance.analytics.from)}{" "}
+                  – {dateLabel(finance.analytics.to)}). Money is grouped by
+                  payment creation date; booking counts by booking creation
+                  date. Cancellations count bookings currently marked
+                  cancelled, not cancellations made during the period.
+                </p>
+              </div>
               <div className="finance-grid">
                 <article className="panel finance-metric">
-                  <small>Collected payments</small>
-                  <strong>{money(finance.summary.collected_revenue)}</strong>
-                  <span className="muted">Paid transactions only</span>
+                  <small>Confirmed receipts</small>
+                  <strong>
+                    {money(finance.analytics.metrics.collected_revenue)}
+                  </strong>
+                  <span className="muted">
+                    Payment status: paid; created in selected period
+                  </span>
                 </article>
                 <article className="panel finance-metric">
-                  <small>Awaiting payment</small>
-                  <strong>{money(finance.summary.pending_payments)}</strong>
-                  <span className="muted">Pending demo payments</span>
+                  <small>Expected payments</small>
+                  <strong>
+                    {money(finance.analytics.metrics.pending_payments)}
+                  </strong>
+                  <span className="muted">
+                    Payment status: pending; created in selected period
+                  </span>
+                </article>
+                <article className="panel finance-metric">
+                  <small>Bookings</small>
+                  <strong>{finance.analytics.metrics.booking_count}</strong>
+                  <span className="muted">
+                    All statuses; created in selected period
+                  </span>
+                </article>
+                <article className="panel finance-metric">
+                  <small>Cancellations</small>
+                  <strong>{finance.analytics.metrics.cancelled_count}</strong>
+                  <span className="muted">
+                    Currently cancelled bookings created in this period
+                  </span>
                 </article>
                 <article className="panel finance-metric">
                   <small>Value of active bookings</small>
                   <strong>{money(finance.summary.active_booking_value)}</strong>
-                  <span className="muted">Pending and confirmed bookings</span>
+                  <span className="muted">
+                    All pending and confirmed bookings
+                  </span>
                 </article>
                 <article className="panel finance-metric">
                   <small>Current occupancy</small>
@@ -995,6 +1119,13 @@ export default function HotelPage() {
                   </span>
                 </article>
               </div>
+              <FinanceCharts
+                revenueSeries={finance.analytics.revenueSeries}
+                revenueByRoomType={finance.analytics.revenueByRoomType}
+                bookingStatuses={finance.analytics.bookingStatuses}
+                granularity={finance.analytics.granularity}
+                forecast={finance.analytics.forecast}
+              />
               <div className="section-title">
                 <h2>Room category performance</h2>
                 <button

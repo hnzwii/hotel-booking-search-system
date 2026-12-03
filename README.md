@@ -65,6 +65,8 @@ All demo accounts initially use `DEMO_PASSWORD` from `.env`. The example passwor
 
 Public registration creates guest accounts only. A manager can authorize a data steward to correct a specific guest for 24 hours. In this academic implementation, the manager acts as the authorized representative of the data owner.
 
+The finance period filter uses payment creation dates for money totals and booking creation dates for booking counts and status charts. Confirmed receipts include only `paid` payments; expected payments include only `pending` payments. Cancellations count bookings currently marked `cancelled`, using their booking creation date. The next-period forecast is the arithmetic mean of up to the last four daily or weekly receipt buckets, and is shown only when at least three buckets in the selected range contain paid transactions.
+
 Guest contact email and account sign-in email are separate. Editing a contact does not change login credentials or transfer access to bookings.
 
 ## Demo walkthrough
@@ -72,7 +74,7 @@ Guest contact email and account sign-in email are separate. Editing a contact do
 1. Search for rooms using future dates and a guest count.
 2. Sign in as a guest, select a room type and confirm. Open **My bookings** to see the assigned room, price and status.
 3. Sign in as reception. Filter **Bookings** by arrival date, then create a booking for a new or existing guest.
-4. Sign in as manager. Review the financial dashboard's room-category performance, recent payments and 12-month booking/payment summary. The dashboard also shows occupancy, booking value and today's arrivals/departures. Then change a room type rate: the agreed rate of an existing booking stays unchanged. Edit a booking to change its dates, move it to another room of the same type, or cancel it.
+4. Sign in as manager. Filter the financial dashboard by inclusive hotel-local dates to review paid receipts, expected payments, bookings, cancellations and charts. Review the forecast separately from actual receipts, plus room-category performance, recent payments and the 12-month booking/payment summary. The dashboard also shows occupancy, booking value and today's arrivals/departures. Then change a room type rate: the agreed rate of an existing booking stays unchanged. Edit a booking to change its dates, move it to another room of the same type, or cancel it.
 5. Sign in as housekeeping. The booking list excludes contact and financial details.
 6. A manager authorizes corrections for a guest. The data steward updates that contact, and the change appears in the audit log.
 
@@ -129,7 +131,7 @@ npm test
 
 `npm test` needs the production build. It creates an **isolated temporary PostgreSQL database** and standalone app on available loopback ports, runs migrations and seed twice, executes integration tests, then removes only its own temporary database. It does not alter `.local-db/`. Docker is not needed.
 
-Tests cover authorization and ownership, housekeeping privacy, date validation, price preservation, retries, simultaneous requests for the last room, adjacent date ranges, rollback, database constraints, maintenance, cancellation and authorized corrections.
+Tests cover authorization and ownership, housekeeping privacy, date validation, price preservation, retries, simultaneous requests for the last room, adjacent date ranges, rollback, database constraints, maintenance, cancellation, authorized corrections, period-filtered finance totals and revenue forecasting.
 
 Run `npm run format` to format the code. Development and production builds use Webpack for compatibility with environments that restrict the additional processes/ports used by Turbopack.
 

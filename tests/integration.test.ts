@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { SMTPServer } from "smtp-server";
+import { forecastRevenue } from "../lib/server/finance-forecast";
 const base = process.env.TEST_BASE_URL!;
 if (!base)
   throw new Error(
@@ -150,6 +151,10 @@ await test("financial dashboard is restricted to managers and admins", async () 
   assert.equal(dashboard.data.analytics.metrics.pending_payments, "0.00");
   assert.equal(dashboard.data.analytics.revenueSeries.length, 30);
   assert.equal(dashboard.data.analytics.granularity, "day");
+  assert.equal(dashboard.data.analytics.forecast.available, false);
+  const weekly = await manager.call(`finance?from=${date(-90)}&to=${today}`);
+  assert.equal(weekly.data.analytics.granularity, "week");
+  assert.ok(weekly.data.analytics.revenueSeries.length >= 13);
   assert.equal(
     (await manager.call(`finance?from=${date(1)}&to=${today}`)).status,
     400,
@@ -160,6 +165,45 @@ await test("financial dashboard is restricted to managers and admins", async () 
   );
   assert.equal((await guest.call("finance")).status, 403);
   assert.equal((await reception.call("finance")).status, 403);
+});
+await test("revenue forecast requires history and averages the last four periods", () => {
+  const sparse = forecastRevenue(
+    [
+      { bucket: "2026-03-01", paid_amount: "100.00", paid_transactions: 1 },
+      { bucket: "2026-03-02", paid_amount: "200.00", paid_transactions: 1 },
+      { bucket: "2026-03-03", paid_amount: "0.00", paid_transactions: 0 },
+    ],
+    "day",
+  );
+  assert.equal(sparse.available, false);
+  assert.equal(sparse.bucket, "2026-03-04");
+  const forecast = forecastRevenue(
+    [
+      { bucket: "2026-03-01", paid_amount: "100.00", paid_transactions: 1 },
+      { bucket: "2026-03-02", paid_amount: "200.00", paid_transactions: 1 },
+      { bucket: "2026-03-03", paid_amount: "300.00", paid_transactions: 1 },
+      { bucket: "2026-03-04", paid_amount: "0.00", paid_transactions: 0 },
+    ],
+    "day",
+  );
+  assert.deepEqual(forecast, {
+    available: true,
+    amount: "150.00",
+    bucket: "2026-03-05",
+    historyPeriods: 3,
+    samplePeriods: 4,
+  });
+  assert.equal(
+    forecastRevenue(
+      [
+        { bucket: "2026-03-02", paid_amount: "120.00", paid_transactions: 1 },
+        { bucket: "2026-03-09", paid_amount: "180.00", paid_transactions: 1 },
+        { bucket: "2026-03-16", paid_amount: "240.00", paid_transactions: 1 },
+      ],
+      "week",
+    ).bucket,
+    "2026-03-23",
+  );
 });
 await test("public search rejects past and invalid dates", async () => {
   const b = new Browser();
@@ -334,6 +378,72 @@ await test("payment is owned, priced from the booking and safe to retry", async 
   assert.ok(currentMonth.booking_count > 0);
   assert.ok(Number(currentMonth.pending_amount) > 0);
 });
+await test("finance totals and forecast use filtered test-database payments", async () => {
+  const ids = Array.from(
+    { length: 3 },
+    () => `F${randomUUID().replaceAll("-", "").slice(0, 11)}`,
+  );
+  const roomNumbers = ["102", "103", "202"];
+  const amounts = [10000, 20000, 30000];
+  try {
+    for (let index = 0; index < ids.length; index++) {
+      const room = (
+        await pool.query("SELECT room_id FROM rooms WHERE room_number=$1", [
+          roomNumbers[index],
+        ])
+      ).rows[0];
+      assert.ok(room);
+      await pool.query(
+        `INSERT INTO bookings(
+          booking_id,guest_id,room_id,check_in,check_out,status,booked_rate
+        ) VALUES($1,$2,$3,$4::date,$5::date,'confirmed',25000)`,
+        [ids[index], guestId, room.room_id, date(100 + index), date(101 + index)],
+      );
+      await pool.query(
+        `INSERT INTO payments(booking_id,amount,method,status,created_at)
+        VALUES($1,$2,'card','paid',
+          ($3::date::timestamp + interval '12 hours') AT TIME ZONE $4)`,
+        [
+          ids[index],
+          amounts[index],
+          date(index - 3),
+          process.env.HOTEL_TIMEZONE,
+        ],
+      );
+    }
+
+    const result = await manager.call(
+      `finance?from=${date(-3)}&to=${today}`,
+    );
+    const analytics = result.data.analytics;
+    assert.equal(analytics.metrics.collected_revenue, "60000.00");
+    assert.equal(analytics.metrics.pending_payments, "50000.00");
+    assert.equal(
+      analytics.revenueSeries.reduce(
+        (sum: number, row: { paid_amount: string }) =>
+          sum + Number(row.paid_amount),
+        0,
+      ),
+      60000,
+    );
+    assert.equal(
+      analytics.revenueByRoomType.find(
+        (row: { type_code: string }) => row.type_code === "STD",
+      ).paid_amount,
+      "30000.00",
+    );
+    assert.equal(analytics.forecast.available, true);
+    assert.equal(analytics.forecast.amount, "15000.00");
+    assert.equal(analytics.forecast.bucket, date(1));
+  } finally {
+    await pool.query("DELETE FROM payments WHERE booking_id=ANY($1::varchar[])", [
+      ids,
+    ]);
+    await pool.query("DELETE FROM bookings WHERE booking_id=ANY($1::varchar[])", [
+      ids,
+    ]);
+  }
+});
 await test("simultaneous bookings cannot occupy the same Suite", async () => {
   const people = await Promise.all(
     ["Race One", "Race Two", "Race Three"].map(async (name) => {
@@ -486,6 +596,14 @@ await test("manager can edit, cancel and cancellation frees availability", async
       })
     ).status,
     409,
+  );
+  const finance = await manager.call(`finance?from=${today}&to=${today}`);
+  assert.equal(finance.data.analytics.metrics.cancelled_count, 2);
+  assert.equal(
+    finance.data.analytics.bookingStatuses.find(
+      (row: { status: string }) => row.status === "cancelled",
+    ).booking_count,
+    2,
   );
 });
 await test("data steward needs explicit correction authorization and audit is recorded", async () => {

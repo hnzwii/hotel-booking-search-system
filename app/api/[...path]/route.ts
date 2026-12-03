@@ -26,6 +26,7 @@ import {
   HttpError,
   stayFields,
 } from "@/lib/server/validation";
+import { forecastRevenue } from "@/lib/server/finance-forecast";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 const credentials = z.object({
@@ -384,6 +385,7 @@ async function handle(
             [from, to, timezone],
           ),
         ]);
+      const forecast = forecastRevenue(revenueSeries.rows, granularity);
       return json({
         summary: summary.rows[0],
         roomTypes: roomTypes.rows,
@@ -397,6 +399,7 @@ async function handle(
           revenueSeries: revenueSeries.rows,
           revenueByRoomType: revenueByRoomType.rows,
           bookingStatuses: bookingStatuses.rows,
+          forecast,
         },
       });
     }
