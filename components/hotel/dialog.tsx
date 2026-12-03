@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, type ReactNode } from "react";
 import { X } from "lucide-react";
+import { t } from "@/lib/i18n";
 export function Dialog({
   title,
   onClose,
@@ -27,7 +28,11 @@ export function Dialog({
     >
       <div className="dialog-head">
         <h2 id="dialog-title">{title}</h2>
-        <button className="icon-button" onClick={onClose} aria-label="Close">
+        <button
+          className="icon-button"
+          onClick={onClose}
+          aria-label={t("Close")}
+        >
           <X size={20} />
         </button>
       </div>
