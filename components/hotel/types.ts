@@ -1,3 +1,4 @@
+import { formatDate, getNumberLocale, t } from "@/lib/i18n";
 export type User = {
   account_id: string;
   email: string;
@@ -48,8 +49,8 @@ export type Booking = {
 };
 export function cancellationRequestLabel(booking: Booking) {
   return booking.cancellation_status
-    ? cancellationLabels[booking.cancellation_status]
-    : "None";
+    ? t(cancellationLabels[booking.cancellation_status])
+    : t("None");
 }
 export function canRequestCancellation(booking: Booking) {
   return (
@@ -75,18 +76,18 @@ export type Quality = {
   }[];
 };
 export const money = (value: string | number) =>
-  new Intl.NumberFormat("en-GB", {
+  new Intl.NumberFormat(getNumberLocale(), {
     style: "currency",
     currency: "KZT",
     maximumFractionDigits: 2,
   }).format(Number(value));
 export const dateLabel = (value: string, includeYear = false) =>
-  new Intl.DateTimeFormat("en-GB", {
+  formatDate(new Date(value.slice(0, 10) + "T00:00:00Z"), {
     day: "numeric",
     month: "short",
     year: includeYear ? "numeric" : undefined,
     timeZone: "UTC",
-  }).format(new Date(value.slice(0, 10) + "T00:00:00Z"));
+  });
 export const roles = {
   admin: "Administrator",
   guest: "Guest",
@@ -103,8 +104,10 @@ export const statuses: Record<string, string> = {
 };
 export function bookingStatusLabel(booking: Booking) {
   return booking.status === "confirmed" && booking.checked_in_at
-    ? "Checked in"
-    : statuses[booking.status];
+    ? t("Checked in")
+    : statuses[booking.status]
+      ? t(statuses[booking.status])
+      : booking.status;
 }
 export async function api<T>(
   path: string,
