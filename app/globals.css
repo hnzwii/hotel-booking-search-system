@@ -59,39 +59,52 @@ small {
 .app-shell {
   max-width: 1320px;
   margin: 0 auto;
-  background: white;
+  background: #f9f8f5;
   min-height: 100vh;
 }
 .sidebar {
-  padding: 20px 24px 0;
+  padding: 24px 24px 0;
   border-bottom: 1px solid #e1e5dc;
+  background: #fff;
 }
 .brand {
-  color: #26372d;
+  color: #344e41;
   font-size: 22px;
-  font-weight: bold;
+  font-weight: 750;
+  letter-spacing: -0.035em;
   text-decoration: none;
 }
-nav {
+.sidebar nav {
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+  flex-wrap: nowrap;
+  gap: 10px;
   padding: 16px 0 12px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
 }
 .nav-item {
   display: flex;
   align-items: center;
   gap: 7px;
+  flex: 0 0 auto;
   padding: 8px 12px;
+  min-height: 44px;
   border: 1px solid #e1e5dc;
   border-radius: 10px;
   background: #fff;
   color: #333;
+  font-weight: 550;
+  white-space: nowrap;
+  border-color: transparent;
+}
+.nav-item:hover {
+  background: #edf2eb;
 }
 .nav-item.active {
-  background: #e7eee5;
-  border-color: #a6b5a3;
-  color: #344e41;
+  background: #344e41;
+  border-color: #344e41;
+  color: white;
 }
 .nav-item > svg:last-child:not(:first-child) {
   display: none;
@@ -101,7 +114,7 @@ nav {
 }
 .topbar {
   padding: 12px 24px;
-  background: #f5f3ee;
+  background: #f0eee8;
   border-bottom: 1px solid #e1e5dc;
   display: flex;
   justify-content: space-between;
@@ -849,14 +862,6 @@ dialog::backdrop {
     padding: 12px;
   }
 }
-.app-shell { background: #f9f8f5; }
-.sidebar { background: #fff; padding-top: 24px; }
-.brand { color: #344e41; letter-spacing: -.035em; font-weight: 750; }
-nav { gap: 10px; }
-.nav-item { min-height: 44px; font-weight: 550; border-color: transparent; }
-.nav-item:hover { background: #edf2eb; }
-.nav-item.active { background: #344e41; color: white; border-color: #344e41; }
-.topbar { background: #f0eee8; }
 main { padding-top: 32px; }
 h1 { font-size: clamp(26px, 3vw, 36px); letter-spacing: -.035em; color: #344e41; }
 h2, h3 { color: #344e41; letter-spacing: -.02em; }
@@ -912,7 +917,6 @@ dialog::backdrop { background: #18291f80; }
   .search-bar { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 14px; }
   .search-filter-actions { flex-wrap: wrap; }
   .toolbar label { width: 100%; }
-  .nav-item { justify-content: center; flex: 1 1 auto; }
   dialog { padding: 18px; }
 }
 @media (max-width: 380px) {

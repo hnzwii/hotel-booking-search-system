@@ -398,6 +398,8 @@ export default function HotelPage() {
     setUser(data.user);
     if (data.user && ["admin", "manager"].includes(data.user.role))
       setTab((current) => (current === "search" ? "finance" : current));
+    if (data.user?.role === "reception")
+      setTab((current) => (current === "search" ? "bookings" : current));
     if (data.user && ["housekeeping", "steward"].includes(data.user.role)) {
       setTab((current) =>
         current === "search"
@@ -683,7 +685,7 @@ export default function HotelPage() {
         id: "search",
         label: "Search rooms",
         icon: Search,
-        show: !!canBook && user?.role !== "manager",
+        show: !!canBook,
       },
       {
         id: "cancellations",
@@ -698,6 +700,46 @@ export default function HotelPage() {
         show: !!user,
       },
     ];
+  const navOrder: Record<User["role"], Tab[]> = {
+    admin: [
+      "finance",
+      "bookings",
+      "guests",
+      "inventory",
+      "housekeeping",
+      "quality",
+      "staff",
+      "search",
+      "profile",
+    ],
+    manager: [
+      "finance",
+      "bookings",
+      "search",
+      "guests",
+      "inventory",
+      "housekeeping",
+      "quality",
+      "profile",
+    ],
+    reception: [
+      "bookings",
+      "cancellations",
+      "guests",
+      "inventory",
+      "housekeeping",
+      "search",
+      "profile",
+    ],
+    guest: ["search", "bookings", "profile"],
+    housekeeping: ["housekeeping", "bookings", "profile"],
+    steward: ["quality", "guests", "profile"],
+  };
+  const visibleNav = nav.filter((item) => item.show);
+  if (user) {
+    const order = navOrder[user.role];
+    visibleNav.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
+  }
   const passwordButton = (
     <button
       className="button secondary"
@@ -724,20 +766,18 @@ export default function HotelPage() {
           </span>
         </a>
         <nav aria-label={t("Main navigation")}>
-          {nav
-            .filter((n) => n.show)
-            .map((n) => (
-              <button
-                key={n.id}
-                className={tab === n.id ? "nav-item active" : "nav-item"}
-                aria-current={tab === n.id ? "page" : undefined}
-                onClick={() => navigate(n.id)}
-              >
-                <n.icon size={19} />
-                {t(n.label)}
-                {tab === n.id && <ChevronRight size={16} />}
-              </button>
-            ))}
+          {visibleNav.map((n) => (
+            <button
+              key={n.id}
+              className={tab === n.id ? "nav-item active" : "nav-item"}
+              aria-current={tab === n.id ? "page" : undefined}
+              onClick={() => navigate(n.id)}
+            >
+              <n.icon size={19} />
+              {t(n.label)}
+              {tab === n.id && <ChevronRight size={16} />}
+            </button>
+          ))}
         </nav>
       </aside>
       <div className="workspace">
