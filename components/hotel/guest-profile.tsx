@@ -1,13 +1,13 @@
-import { useEffect, useState, type ReactNode, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { isCurrentStay } from "@/lib/stays";
 import {
   api,
   bookingStatusLabel,
   cancellationRequestLabel,
   dateLabel,
-  statuses,
   type Booking,
 } from "./types";
+import { useI18n } from "./i18n";
 
 type Profile = {
   full_name: string;
@@ -27,11 +27,6 @@ function profileDetails(profile: Profile | null) {
   };
 }
 
-const stayDate = new Intl.DateTimeFormat("en-GB", {
-  dateStyle: "medium",
-  timeZone: "UTC",
-});
-
 export function GuestProfile({
   email,
   today,
@@ -45,6 +40,7 @@ export function GuestProfile({
   onViewBookings: () => void;
   onFindRoom: () => void;
 }) {
+  const { locale, t } = useI18n();
   const [profile, setProfile] = useState<Profile | null>(null);
   const [details, setDetails] = useState(() => profileDetails(null));
   const [bookings, setBookings] = useState<Booking[] | null>(null);
@@ -163,50 +159,58 @@ export function GuestProfile({
 
   return (
     <div className="profile-grid">
-      <section className="profile-banner guest-profile-banner"><span className="profile-avatar" aria-hidden="true">{(profile?.full_name || email).trim().slice(0, 1).toUpperCase()}</span><div><h2>{profile?.full_name || "Your guest account"}</h2><p>Manage your details and stays</p></div></section>
+      <section className="profile-banner guest-profile-banner">
+        <span className="profile-avatar" aria-hidden="true">
+          {(profile?.full_name || email).trim().slice(0, 1).toUpperCase()}
+        </span>
+        <div>
+          <h2>{profile?.full_name || t("Your guest account")}</h2>
+          <p>{t("Manage your details and stays")}</p>
+        </div>
+      </section>
       <form className="panel" onSubmit={save}>
-        <h2>Personal details</h2>
+        <h2>{t("Personal details")}</h2>
         {error && (
           <p role="alert" className="notice error">
-            {error}
+            {t(error)}
           </p>
         )}
         {saved && (
           <p role="status" className="notice success">
-            Profile saved
+            {t("Profile saved")}
           </p>
         )}
         <dl className="profile-details">
           <div>
-            <dt>Account email</dt>
+            <dt>{t("Account email")}</dt>
             <dd>{email}</dd>
           </div>
           <div>
-            <dt>Role</dt>
-            <dd>Guest</dd>
+            <dt>{t("Role")}</dt>
+            <dd>{t("Guest")}</dd>
           </div>
           {contactEmail &&
             contactEmail.toLowerCase() !== email.trim().toLowerCase() && (
               <div>
-                <dt>Contact email</dt>
+                <dt>{t("Contact email")}</dt>
                 <dd>{contactEmail}</dd>
               </div>
             )}
           {profile && profile.first_name == null && (
             <div>
-              <dt>Saved name</dt>
+              <dt>{t("Saved name")}</dt>
               <dd className="profile-saved-name">{profile.full_name}</dd>
             </div>
           )}
         </dl>
         {loading ? (
           <p role="status" className="muted">
-            Loading profile…
+            {t("Loading profile…")}
           </p>
         ) : profile ? (
           <>
             <label>
-              First name
+              {t("First name")}
               <input
                 autoComplete="given-name"
                 required={namesRequired}
@@ -217,7 +221,7 @@ export function GuestProfile({
               />
             </label>
             <label>
-              Last name
+              {t("Last name")}
               <input
                 autoComplete="family-name"
                 required={namesRequired}
@@ -228,7 +232,7 @@ export function GuestProfile({
               />
             </label>
             <label>
-              Country
+              {t("Country")}
               <input
                 autoComplete="country-name"
                 maxLength={100}
@@ -238,7 +242,7 @@ export function GuestProfile({
               />
             </label>
             <label>
-              Phone
+              {t("Phone")}
               <input
                 type="tel"
                 autoComplete="tel"
@@ -249,17 +253,19 @@ export function GuestProfile({
                 onChange={(e) => changeDetail("phone", e.target.value)}
               />
               <small id="profile-phone-format">
-                Use + and the country code, e.g. +7 701 123 45 67.
+                {t("Use + and the country code, e.g. +7 701 123 45 67.")}
               </small>
             </label>
           </>
         ) : (
-          !error && <p className="muted">Guest details are unavailable.</p>
+          !error && (
+            <p className="muted">{t("Guest details are unavailable.")}</p>
+          )
         )}
         <div className="profile-actions">
           {profile && (
             <button disabled={saving} className="button">
-              {saving ? "Saving…" : "Save details"}
+              {saving ? t("Saving…") : t("Save details")}
             </button>
           )}
           {passwordButton}
@@ -268,95 +274,95 @@ export function GuestProfile({
       <div className="profile-stays">
         {currentStays.map((booking) => (
           <section className="panel" key={booking.booking_id}>
-            <h2>Current stay</h2>
+            <h2>{t("Current stay")}</h2>
             <dl className="profile-details stay-details">
               <div>
-                <dt>Booking status</dt>
+                <dt>{t("Booking status")}</dt>
                 <dd>
-                  <span className="badge confirmed">Checked in</span>
+                  <span className="badge confirmed">{t("Checked in")}</span>
                 </dd>
               </div>
               <div>
-                <dt>Room type</dt>
+                <dt>{t("Room type")}</dt>
                 <dd>{booking.type_name}</dd>
               </div>
               <div>
-                <dt>Check-in</dt>
+                <dt>{t("Check-in")}</dt>
                 <dd>
                   <time dateTime={booking.check_in}>
-                    {dateLabel(booking.check_in, true)}
+                    {dateLabel(booking.check_in, locale, true)}
                   </time>
                 </dd>
               </div>
               <div>
-                <dt>Check-out</dt>
+                <dt>{t("Check-out")}</dt>
                 <dd>
                   <time dateTime={booking.check_out}>
-                    {dateLabel(booking.check_out, true)}
+                    {dateLabel(booking.check_out, locale, true)}
                   </time>
                 </dd>
               </div>
               <div>
-                <dt>Room number</dt>
+                <dt>{t("Room number")}</dt>
                 <dd>{booking.room_number}</dd>
               </div>
               <div>
-                <dt>Floor</dt>
-                <dd>{booking.floor ?? "Not available"}</dd>
+                <dt>{t("Floor")}</dt>
+                <dd>{booking.floor ?? t("Not available")}</dd>
               </div>
               {booking.cancellation_status && (
                 <div>
-                  <dt>Cancellation request</dt>
-                  <dd>{cancellationRequestLabel(booking)}</dd>
+                  <dt>{t("Cancellation request")}</dt>
+                  <dd>{t(cancellationRequestLabel(booking))}</dd>
                 </div>
               )}
             </dl>
           </section>
         ))}
         <section className="panel">
-          <h2>Upcoming stay</h2>
+          <h2>{t("Upcoming stay")}</h2>
           {loading ? (
-            <p className="muted">Loading your bookings…</p>
+            <p className="muted">{t("Loading your bookings…")}</p>
           ) : bookings === null ? (
-            <p className="muted">Could not load your bookings.</p>
+            <p className="muted">{t("Could not load your bookings.")}</p>
           ) : upcoming ? (
             <>
               <dl className="profile-details stay-details">
                 <div>
-                  <dt>Check-in</dt>
+                  <dt>{t("Check-in")}</dt>
                   <dd>
                     <time dateTime={upcoming.check_in}>
-                      {stayDate.format(new Date(upcoming.check_in))}
+                      {dateLabel(upcoming.check_in, locale, true)}
                     </time>
                   </dd>
                 </div>
                 {upcoming.check_out && (
                   <div>
-                    <dt>Check-out</dt>
+                    <dt>{t("Check-out")}</dt>
                     <dd>
                       <time dateTime={upcoming.check_out}>
-                        {stayDate.format(new Date(upcoming.check_out))}
+                        {dateLabel(upcoming.check_out, locale, true)}
                       </time>
                     </dd>
                   </div>
                 )}
                 {upcoming.type_name && (
                   <div>
-                    <dt>Room type</dt>
+                    <dt>{t("Room type")}</dt>
                     <dd>{upcoming.type_name}</dd>
                   </div>
                 )}
                 <div>
-                  <dt>Booking status</dt>
+                  <dt>{t("Booking status")}</dt>
                   <dd>
                     <span className={`badge ${upcoming.status}`}>
-                      {bookingStatusLabel(upcoming)}
+                      {t(bookingStatusLabel(upcoming))}
                     </span>
                   </dd>
                 </div>
                 <div>
-                  <dt>Cancellation request</dt>
-                  <dd>{cancellationRequestLabel(upcoming)}</dd>
+                  <dt>{t("Cancellation request")}</dt>
+                  <dd>{t(cancellationRequestLabel(upcoming))}</dd>
                 </div>
               </dl>
               <a
@@ -367,18 +373,18 @@ export function GuestProfile({
                   onViewBookings();
                 }}
               >
-                View my bookings
+                {t("View my bookings")}
               </a>
             </>
           ) : (
             <>
-              <p className="muted">No upcoming stays.</p>
+              <p className="muted">{t("No upcoming stays.")}</p>
               <button
                 className="button secondary"
                 type="button"
                 onClick={onFindRoom}
               >
-                Find a room
+                {t("Find a room")}
               </button>
             </>
           )}
@@ -388,27 +394,27 @@ export function GuestProfile({
         className="panel profile-history"
         aria-labelledby="booking-history"
       >
-        <h2 id="booking-history">Booking history</h2>
+        <h2 id="booking-history">{t("Booking history")}</h2>
         {loading ? (
           <p role="status" className="muted">
-            Loading booking history…
+            {t("Loading booking history…")}
           </p>
         ) : !history ? (
           <p role="alert" className="muted">
-            Could not load your booking history.
+            {t("Could not load your booking history.")}
           </p>
         ) : history.length === 0 ? (
-          <p className="muted">No past or cancelled bookings.</p>
+          <p className="muted">{t("No past or cancelled bookings.")}</p>
         ) : (
           <div className="table-wrap">
             <table aria-labelledby="booking-history">
               <thead>
                 <tr>
-                  <th scope="col">Room type</th>
-                  <th scope="col">Check-in</th>
-                  <th scope="col">Check-out</th>
-                  <th scope="col">Booking status</th>
-                  <th scope="col">Cancellation request</th>
+                  <th scope="col">{t("Room type")}</th>
+                  <th scope="col">{t("Check-in")}</th>
+                  <th scope="col">{t("Check-out")}</th>
+                  <th scope="col">{t("Booking status")}</th>
+                  <th scope="col">{t("Cancellation request")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -417,20 +423,20 @@ export function GuestProfile({
                     <td>{booking.type_name}</td>
                     <td>
                       <time dateTime={booking.check_in}>
-                        {dateLabel(booking.check_in, true)}
+                        {dateLabel(booking.check_in, locale, true)}
                       </time>
                     </td>
                     <td>
                       <time dateTime={booking.check_out}>
-                        {dateLabel(booking.check_out, true)}
+                        {dateLabel(booking.check_out, locale, true)}
                       </time>
                     </td>
                     <td>
                       <span className={`badge ${booking.status}`}>
-                        {statuses[booking.status]}
+                        {t(bookingStatusLabel(booking))}
                       </span>
                     </td>
-                    <td>{cancellationRequestLabel(booking)}</td>
+                    <td>{t(cancellationRequestLabel(booking))}</td>
                   </tr>
                 ))}
               </tbody>
@@ -440,16 +446,18 @@ export function GuestProfile({
       </section>
       {otherCancellationBookings && otherCancellationBookings.length > 0 && (
         <section className="panel profile-history">
-          <h2>Cancellation requests</h2>
+          <h2>{t("Cancellation requests")}</h2>
           <dl className="profile-details">
             {otherCancellationBookings.map((booking) => (
               <div key={booking.booking_id}>
                 <dt>
-                  {booking.booking_id} · {dateLabel(booking.check_in, true)} –{" "}
-                  {dateLabel(booking.check_out, true)}
+                  {t("Booking {id}", { id: booking.booking_id })} ·{" "}
+                  {dateLabel(booking.check_in, locale, true)} –{" "}
+                  {dateLabel(booking.check_out, locale, true)}
                 </dt>
                 <dd>
-                  Cancellation request: {cancellationRequestLabel(booking)}
+                  {t("Cancellation request:")}{" "}
+                  {t(cancellationRequestLabel(booking))}
                 </dd>
               </div>
             ))}

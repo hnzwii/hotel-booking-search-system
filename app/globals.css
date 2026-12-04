@@ -115,6 +115,30 @@ nav {
 .breadcrumb span {
   margin: 0 10px;
 }
+.language-switcher {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid #d5dbe3;
+  border-radius: 6px;
+  background: white;
+  flex-shrink: 0;
+}
+.language-switcher button {
+  padding: 5px 7px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: #475569;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.language-switcher button.active {
+  background: #eaf1fb;
+  color: #174c91;
+}
 .account {
   display: flex;
   align-items: center;
@@ -255,6 +279,164 @@ input:disabled {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 15px;
+}
+.finance-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 15px;
+}
+.finance-filter {
+  margin-bottom: 18px;
+}
+.finance-filter-form {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.finance-filter-form label {
+  display: grid;
+  flex: 0 1 190px;
+  gap: 5px;
+  margin: 0;
+}
+.finance-filter-form input {
+  width: 100%;
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid #aaa;
+  border-radius: 3px;
+}
+.finance-filter > p {
+  margin: 12px 0 0;
+}
+.finance-charts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 15px;
+  margin: 18px 0 24px;
+}
+.finance-chart:first-child {
+  grid-column: 1 / -1;
+}
+.finance-chart figcaption p {
+  margin-top: 5px;
+}
+.finance-chart-scroll {
+  overflow-x: auto;
+  margin-top: 16px;
+}
+.finance-chart-scroll svg {
+  display: block;
+  width: 100%;
+  min-width: 600px;
+  height: auto;
+}
+.finance-chart-gridline {
+  stroke: #e4e7eb;
+  stroke-width: 1;
+}
+.finance-revenue-line {
+  fill: none;
+  stroke: #245da8;
+  stroke-width: 3;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.finance-revenue-point {
+  fill: #fff;
+  stroke: #245da8;
+  stroke-width: 2;
+}
+.finance-forecast-line {
+  fill: none;
+  stroke: #b66b00;
+  stroke-width: 3;
+  stroke-dasharray: 7 5;
+}
+.finance-forecast-point {
+  fill: #fff;
+  stroke: #b66b00;
+  stroke-width: 3;
+}
+.finance-chart-label {
+  fill: #666;
+  font-size: 11px;
+}
+.finance-chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin-top: 12px;
+  color: #555;
+  font-size: 12px;
+}
+.finance-chart-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.finance-chart-legend i {
+  display: inline-block;
+  width: 20px;
+  border-top: 3px solid #245da8;
+}
+.finance-chart-legend .finance-legend-forecast {
+  border-top: 3px dashed #b66b00;
+}
+.finance-chart .finance-forecast-note {
+  margin: 12px 0 0;
+}
+.finance-forecast-message {
+  padding: 10px;
+  margin-top: 12px;
+  border: 1px solid #e6d3aa;
+  border-radius: 3px;
+  background: #fff8e8;
+  color: #644d22;
+}
+.finance-bar-list {
+  display: grid;
+  gap: 15px;
+  margin-top: 20px;
+}
+.finance-bar-row {
+  display: grid;
+  grid-template-columns: minmax(90px, 140px) minmax(40px, 1fr) max-content;
+  align-items: center;
+  gap: 10px;
+}
+.finance-bar-row > span {
+  overflow-wrap: anywhere;
+}
+.finance-bar-track {
+  height: 12px;
+  overflow: hidden;
+  border-radius: 6px;
+  background: #edf0f4;
+}
+.finance-bar-fill {
+  height: 100%;
+  border-radius: inherit;
+  background: #245da8;
+}
+.finance-status-fill {
+  background: #36713d;
+}
+.finance-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-height: 132px;
+}
+.finance-metric strong {
+  font-size: 22px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.finance-note {
+  margin-top: 18px;
+  background: #fafafa;
 }
 .room-card,
 .panel {
@@ -585,6 +767,15 @@ dialog::backdrop {
   .profile-grid {
     grid-template-columns: 1fr;
   }
+  .finance-charts {
+    grid-template-columns: 1fr;
+  }
+  .finance-chart:first-child {
+    grid-column: auto;
+  }
+  .finance-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
   .date-chip {
     display: none;
   }
@@ -615,6 +806,9 @@ dialog::backdrop {
   .sidebar {
     padding: 16px 14px 0;
   }
+  .finance-grid {
+    grid-template-columns: 1fr;
+  }
   .topbar {
     padding: 10px 14px;
   }
@@ -636,6 +830,14 @@ dialog::backdrop {
   }
   .breadcrumb {
     max-width: 100px;
+  }
+  .language-switcher {
+    gap: 0;
+    padding: 2px;
+  }
+  .language-switcher button {
+    padding: 5px 4px;
+    font-size: 10px;
   }
   .account small {
     font-size: 10px;

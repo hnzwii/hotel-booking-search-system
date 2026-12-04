@@ -74,19 +74,37 @@ export type Quality = {
     created_at: string;
   }[];
 };
-export const money = (value: string | number) =>
-  new Intl.NumberFormat("en-GB", {
+export const money = (value: string | number, locale = "en-GB") =>
+  new Intl.NumberFormat(locale, {
     style: "currency",
     currency: "KZT",
     maximumFractionDigits: 2,
   }).format(Number(value));
-export const dateLabel = (value: string, includeYear = false) =>
-  new Intl.DateTimeFormat("en-GB", {
+export function dateLabel(
+  value: string,
+  locale?: string,
+  includeYear?: boolean,
+): string;
+export function dateLabel(value: string, includeYear?: boolean): string;
+export function dateLabel(
+  value: string,
+  localeOrIncludeYear: string | boolean = "en-GB",
+  includeYear = false,
+) {
+  const locale =
+    typeof localeOrIncludeYear === "string" ? localeOrIncludeYear : "en-GB";
+  const showYear =
+    typeof localeOrIncludeYear === "boolean"
+      ? localeOrIncludeYear
+      : includeYear;
+
+  return new Intl.DateTimeFormat(locale, {
     day: "numeric",
     month: "short",
-    year: includeYear ? "numeric" : undefined,
+    year: showYear ? "numeric" : undefined,
     timeZone: "UTC",
   }).format(new Date(value.slice(0, 10) + "T00:00:00Z"));
+}
 export const roles = {
   admin: "Administrator",
   guest: "Guest",

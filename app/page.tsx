@@ -5,6 +5,7 @@ import {
   BedDouble,
   CalendarDays,
   Check,
+  DollarSign,
   ChevronRight,
   DoorOpen,
   LogOut,
@@ -14,9 +15,11 @@ import {
   UserRound,
 } from "lucide-react";
 import { StaffPanel } from "@/components/hotel/staff-panels";
+import { FinanceCharts } from "@/components/hotel/finance-charts";
 import { Dialog } from "@/components/hotel/dialog";
 import { GuestProfile } from "@/components/hotel/guest-profile";
 import { PaymentDialog } from "@/components/hotel/payment-dialog";
+import { LanguageSwitcher, useI18n } from "@/components/hotel/i18n";
 import { hotelDateFormatter, isCurrentStay } from "@/lib/stays";
 import {
   api,
@@ -35,6 +38,7 @@ import {
   type Quality,
 } from "@/components/hotel/types";
 type Tab =
+  | "finance"
   | "cancellations"
   | "staff"
   | "housekeeping"
@@ -52,6 +56,7 @@ const authTitles = {
   reset: "Set a new password",
 };
 const titles: Record<Tab, string> = {
+  finance: "Financial dashboard",
   cancellations: "Cancellation requests",
   staff: "Staff accounts",
   housekeeping: "Housekeeping",
@@ -63,6 +68,7 @@ const titles: Record<Tab, string> = {
   profile: "My profile",
 };
 const subtitles: Record<Exclude<Tab, "profile">, string> = {
+  finance: "Review room occupancy, booking value and payment status.",
   cancellations: "Review guest requests to cancel a booking.",
   staff: "Create staff accounts, assign roles and manage access.",
   housekeeping: "Track room cleaning and readiness for arrival.",
@@ -81,44 +87,126 @@ type RoomDetails = {
   photos?: string[] | null;
 };
 type DetailedRoom = RoomType & RoomDetails;
+type FinanceDashboard = {
+  summary: {
+    total_rooms: number;
+    ready_rooms: number;
+    maintenance_rooms: number;
+    occupied_rooms: number;
+    active_bookings: number;
+    arrivals_today: number;
+    departures_today: number;
+    collected_revenue: string;
+    pending_payments: string;
+    active_booking_value: string;
+  };
+  roomTypes: {
+    type_code: string;
+    type_name: string;
+    total_rooms: number;
+    ready_rooms: number;
+    maintenance_rooms: number;
+    occupied_rooms: number;
+    active_bookings: number;
+    booked_nights: number;
+    average_nightly_rate: string;
+    active_booking_value: string;
+  }[];
+  payments: {
+    payment_id: string;
+    booking_id: string;
+    full_name: string;
+    room_number: string;
+    amount: string;
+    method: "kaspi_qr" | "card";
+    status: "pending" | "paid" | "failed" | "refunded";
+    created_at: string;
+  }[];
+  monthly: {
+    month: string;
+    booking_count: number;
+    cancelled_bookings: number;
+    booked_nights: number;
+    booked_value: string;
+    paid_amount: string;
+    pending_amount: string;
+  }[];
+  analytics: {
+    from: string;
+    to: string;
+    granularity: "day" | "week";
+    metrics: {
+      booking_count: number;
+      cancelled_count: number;
+      collected_revenue: string;
+      pending_payments: string;
+    };
+    revenueSeries: {
+      bucket: string;
+      paid_amount: string;
+      paid_transactions: number;
+    }[];
+    revenueByRoomType: {
+      type_code: string;
+      type_name: string;
+      paid_amount: string;
+    }[];
+    bookingStatuses: { status: string; booking_count: number }[];
+    forecast: {
+      available: boolean;
+      amount: string | null;
+      bucket: string | null;
+      historyPeriods: number;
+      samplePeriods: number;
+    };
+  };
+};
 
 function RoomGallery({ room }: { room: DetailedRoom }) {
+  const { t } = useI18n();
   const [index, setIndex] = useState(0);
   const photos = room.photos?.length ? room.photos : [];
   const current = index % Math.max(photos.length, 1);
-  if (!photos.length) return <div className="room-photo-empty"><BedDouble size={40} /><span>Room photos unavailable</span></div>;
+  if (!photos.length)
+    return (
+      <div className="room-photo-empty">
+        <BedDouble size={40} />
+        <span>{t("Room photos unavailable")}</span>
+      </div>
+    );
   return (
     <div className="room-gallery">
       <img
         src={photos[current]}
-        alt={`${room.type_name} — photo ${current + 1}`}
+        alt={t("{roomType} — photo {number}", {
+          roomType: room.type_name,
+          number: current + 1,
+        })}
         className="room-photo"
         loading="lazy"
       />
       {photos.length > 1 && (
-        <div
-          className="gallery-controls"
-        >
+        <div className="gallery-controls">
           <button
             type="button"
             className="button secondary small"
-            aria-label="Previous photo"
+            aria-label={t("Previous photo")}
             onClick={() =>
               setIndex((current + photos.length - 1) % photos.length)
             }
           >
-            ‹
+            {t("‹")}
           </button>
           <small>
-            {current + 1} / {photos.length}
+            {current + 1} {t("/")} {photos.length}
           </small>
           <button
             type="button"
             className="button secondary small"
-            aria-label="Next photo"
+            aria-label={t("Next photo")}
             onClick={() => setIndex((current + 1) % photos.length)}
           >
-            ›
+            {t("›")}
           </button>
         </div>
       )}
@@ -133,6 +221,7 @@ function RoomFacts({
   room: DetailedRoom;
   full?: boolean;
 }) {
+  const { t } = useI18n();
   const facts = [
     room.size_m2 ? `${room.size_m2} m²` : null,
     room.bed_type,
@@ -145,20 +234,14 @@ function RoomFacts({
     <div className="room-facts">
       <div className="room-fact-row">
         {facts.map((fact, i) => (
-          <span
-            key={i}
-            className="room-fact"
-          >
+          <span key={i} className="room-fact">
             {fact}
           </span>
         ))}
       </div>
       <div className="room-fact-row">
         {amenities.map((item) => (
-          <span
-            key={item}
-            className="room-amenity"
-          >
+          <span key={item} className="room-amenity">
             <Check size={14} />
             {item}
           </span>
@@ -179,6 +262,7 @@ function plusDay(date: string, days: number) {
   return Number.isNaN(d.valueOf()) ? "" : d.toISOString().slice(0, 10);
 }
 export default function HotelPage() {
+  const { locale, t } = useI18n();
   const [user, setUser] = useState<User | null>(null),
     [ready, setReady] = useState(false),
     [today, setToday] = useState(""),
@@ -217,10 +301,15 @@ export default function HotelPage() {
   const [requests, setRequests] = useState<CancellationRow[]>([]);
   const [bookings, setBookings] = useState<Booking[]>([]),
     [arrival, setArrival] = useState(""),
+    [financeFrom, setFinanceFrom] = useState(""),
+    [financeTo, setFinanceTo] = useState(""),
+    [financeFromInput, setFinanceFromInput] = useState(""),
+    [financeToInput, setFinanceToInput] = useState(""),
     [rooms, setRooms] = useState<Room[]>([]),
     [inventory, setInventory] = useState<RoomType[]>([]),
     [guests, setGuests] = useState<Guest[]>([]),
-    [quality, setQuality] = useState<Quality | null>(null);
+    [quality, setQuality] = useState<Quality | null>(null),
+    [finance, setFinance] = useState<FinanceDashboard | null>(null);
   const [edit, setEdit] = useState<Booking | null>(null),
     [paymentBooking, setPaymentBooking] = useState<Booking | null>(null),
     [cancellationRequest, setCancellationRequest] = useState<Booking | null>(
@@ -264,6 +353,12 @@ export default function HotelPage() {
     setPriceOrder("default");
   }
   const refresh = () => setRevision((n) => n + 1);
+  const localizeNotice = (value: string) => {
+    const separator = value.indexOf(": ");
+    return separator < 0
+      ? t(value)
+      : `${t(value.slice(0, separator))}${value.slice(separator)}`;
+  };
   function navigate(nextTab: Tab) {
     setTab(nextTab);
     setError("");
@@ -301,6 +396,8 @@ export default function HotelPage() {
       hotelTimeZone: string;
     }>("session");
     setUser(data.user);
+    if (data.user && ["admin", "manager"].includes(data.user.role))
+      setTab((current) => (current === "search" ? "finance" : current));
     if (data.user && ["housekeeping", "steward"].includes(data.user.role)) {
       setTab((current) =>
         current === "search"
@@ -311,6 +408,11 @@ export default function HotelPage() {
       );
     }
     setToday(data.today);
+    const defaultFrom = plusDay(data.today, -29);
+    setFinanceFrom((value) => value || defaultFrom);
+    setFinanceTo((value) => value || data.today);
+    setFinanceFromInput((value) => value || defaultFrom);
+    setFinanceToInput((value) => value || data.today);
     setHotelTimeZone(data.hotelTimeZone);
     setCheckIn((v) => v || data.today);
     setCheckOut((v) => v || plusDay(data.today, 1));
@@ -359,6 +461,7 @@ export default function HotelPage() {
   }, [hotelTimeZone]);
   useEffect(() => {
     if (!user || tab === "profile") return;
+    if (tab === "finance" && (!financeFrom || !financeTo)) return;
     let active = true;
     setDataLoading(true);
     setError("");
@@ -388,6 +491,12 @@ export default function HotelPage() {
         const d = await api<Quality>("quality");
         if (active) setQuality(d);
       }
+      if (tab === "finance") {
+        const d = await api<FinanceDashboard>(
+          `finance?from=${financeFrom}&to=${financeTo}`,
+        );
+        if (active) setFinance(d);
+      }
     }
     load()
       .catch((e) => {
@@ -399,7 +508,7 @@ export default function HotelPage() {
     return () => {
       active = false;
     };
-  }, [tab, user, arrival, revision]);
+  }, [tab, user, arrival, revision, financeFrom, financeTo]);
   async function search(e: FormEvent) {
     e.preventDefault();
     const request = ++searchRequest.current;
@@ -525,20 +634,17 @@ export default function HotelPage() {
   const nav: { id: Tab; label: string; icon: typeof Search; show: boolean }[] =
     [
       {
+        id: "finance",
+        label: "Financial dashboard",
+        icon: DollarSign,
+        show: !!canManage,
+      },
+      {
         id: "staff",
         label: "Staff accounts",
         icon: Users,
         show: user?.role === "admin",
       },
-      {
-        id: "housekeeping",
-        label: "Housekeeping",
-        icon: DoorOpen,
-        show:
-          !!user &&
-          ["admin", "manager", "reception", "housekeeping"].includes(user.role),
-      },
-      { id: "search", label: "Search rooms", icon: Search, show: !!canBook },
       {
         id: "bookings",
         label: staff ? "Bookings" : "My bookings",
@@ -555,15 +661,29 @@ export default function HotelPage() {
       },
       {
         id: "inventory",
-        label: "Rooms and rates",
+        label: user?.role === "manager" ? "Rooms" : "Rooms and rates",
         icon: DoorOpen,
         show: !!user && ["admin", "reception", "manager"].includes(user.role),
+      },
+      {
+        id: "housekeeping",
+        label: "Housekeeping",
+        icon: DoorOpen,
+        show:
+          !!user &&
+          ["admin", "manager", "reception", "housekeeping"].includes(user.role),
       },
       {
         id: "quality",
         label: "Data quality",
         icon: ShieldCheck,
         show: !!user && ["admin", "manager", "steward"].includes(user.role),
+      },
+      {
+        id: "search",
+        label: "Search rooms",
+        icon: Search,
+        show: !!canBook && user?.role !== "manager",
       },
       {
         id: "cancellations",
@@ -590,7 +710,7 @@ export default function HotelPage() {
         })
       }
     >
-      Email me a password change link
+      {t("Email me a password change link")}
     </button>
   );
   return (
@@ -598,9 +718,12 @@ export default function HotelPage() {
       <aside className="sidebar">
         <a className="brand" href="/">
           <BedDouble size={28} aria-hidden="true" />
-          <span>Hotel Booking System<small>Comfort in every stay</small></span>
+          <span>
+            {t("Hotel Booking System")}
+            <small>{t("Comfort in every stay")}</small>
+          </span>
         </a>
-        <nav aria-label="Main navigation">
+        <nav aria-label={t("Main navigation")}>
           {nav
             .filter((n) => n.show)
             .map((n) => (
@@ -611,7 +734,7 @@ export default function HotelPage() {
                 onClick={() => navigate(n.id)}
               >
                 <n.icon size={19} />
-                {n.label}
+                {t(n.label)}
                 {tab === n.id && <ChevronRight size={16} />}
               </button>
             ))}
@@ -620,17 +743,19 @@ export default function HotelPage() {
       <div className="workspace">
         <header className="topbar">
           <span className="breadcrumb">
-            BIS <span>/</span> {staff ? "Staff area" : "Room booking"}
+            {t("BIS")} <span>{t("/")}</span>{" "}
+            {t(staff ? "Staff area" : "Room booking")}
           </span>
+          <LanguageSwitcher />
           {user ? (
             <div className="account">
               <span>
-                <strong>{roles[user.role]}</strong>
+                <strong>{t(roles[user.role])}</strong>
                 <small>{user.email}</small>
               </span>
               <button
                 className="icon-button"
-                aria-label="Sign out"
+                aria-label={t("Sign out")}
                 disabled={busy}
                 onClick={() =>
                   action(async () => {
@@ -639,6 +764,7 @@ export default function HotelPage() {
                     setBookings([]);
                     setGuests([]);
                     setQuality(null);
+                    setFinance(null);
                     setTab("search");
                     requestRef.current = null;
                   })
@@ -653,32 +779,38 @@ export default function HotelPage() {
               disabled={!ready}
               onClick={() => setAuth("login")}
             >
-              Sign in <ArrowRight size={15} />
+              {t("Sign in")} <ArrowRight size={15} />
             </button>
           )}
         </header>
         <main>
           <div className="page-heading">
             <div>
-              <h1>{tab === "bookings" && !staff ? "My bookings" : titles[tab]}</h1>
-              {tab !== "profile" && <p className="muted">{subtitles[tab]}</p>}
+              <h1>
+                {t(
+                  tab === "bookings" && !staff ? "Your bookings" : titles[tab],
+                )}
+              </h1>
+              {tab !== "profile" && (
+                <p className="muted">{t(subtitles[tab])}</p>
+              )}
             </div>
             {tab !== "profile" && (
               <span className="date-chip">
                 <CalendarDays size={16} />
-                {today ? dateLabel(today) : "Connecting…"}
+                {today ? dateLabel(today, locale) : t("Connecting…")}
               </span>
             )}
           </div>
           {error && (
             <div role="alert" className="notice error">
-              {error}
+              {localizeNotice(error)}
             </div>
           )}
           {message && (
             <div role="status" className="notice success">
               <Check size={18} />
-              {message}
+              {localizeNotice(message)}
             </div>
           )}
           {user && (tab === "staff" || tab === "housekeeping") && (
@@ -693,20 +825,22 @@ export default function HotelPage() {
               {!staff && (
                 <section className="stay-hero">
                   <div>
-                    <span className="stay-eyebrow">YOUR NEXT STAY</span>
-                    <h2>Find your perfect stay.</h2>
-                    <p>Discover a comfortable room for your next visit.</p>
+                    <span className="stay-eyebrow">{t("YOUR NEXT STAY")}</span>
+                    <h2>{t("Find your perfect stay.")}</h2>
+                    <p>
+                      {t("Discover a comfortable room for your next visit.")}
+                    </p>
                   </div>
                   <BedDouble size={64} aria-hidden="true" />
                 </section>
               )}
               <form
                 className="search-bar"
-                aria-label="Room search"
+                aria-label={t("Room search")}
                 onSubmit={search}
               >
                 <label>
-                  Check-in
+                  {t("Check-in")}
                   <input
                     type="date"
                     required
@@ -722,7 +856,7 @@ export default function HotelPage() {
                   />
                 </label>
                 <label>
-                  Check-out
+                  {t("Check-out")}
                   <input
                     type="date"
                     required
@@ -734,25 +868,25 @@ export default function HotelPage() {
                   />
                 </label>
                 <label>
-                  Guests
+                  {t("Guests")}
                   <select
                     value={count}
                     onChange={(e) => changeStay(() => setCount(e.target.value))}
                   >
                     {[1, 2, 3, 4].map((n) => (
                       <option key={n} value={n}>
-                        {n} {n === 1 ? "guest" : "guests"}
+                        {n} {n === 1 ? t("guest") : t("guests")}
                       </option>
                     ))}
                   </select>
                 </label>
                 <label>
-                  Room type
+                  {t("Room type")}
                   <select
                     value={category}
                     onChange={(e) => setCategory(e.target.value)}
                   >
-                    <option value="">All room types</option>
+                    <option value="">{t("All room types")}</option>
                     {categories.map((type) => (
                       <option key={type.type_code} value={type.type_code}>
                         {type.type_name}
@@ -761,7 +895,7 @@ export default function HotelPage() {
                   </select>
                 </label>
                 <label>
-                  Max price (₸/night)
+                  {t("Max price (₸/night)")}
                   <input
                     type="number"
                     min={0}
@@ -775,14 +909,14 @@ export default function HotelPage() {
                   />
                 </label>
                 <label>
-                  Sort by
+                  {t("Sort by")}
                   <select
                     value={priceOrder}
                     onChange={(e) => setPriceOrder(e.target.value)}
                   >
-                    <option value="default">Default order</option>
-                    <option value="asc">Price: low to high</option>
-                    <option value="desc">Price: high to low</option>
+                    <option value="default">{t("Default order")}</option>
+                    <option value="asc">{t("Price: low to high")}</option>
+                    <option value="desc">{t("Price: high to low")}</option>
                   </select>
                 </label>
                 <button
@@ -790,12 +924,12 @@ export default function HotelPage() {
                   disabled={busy || searching || !today}
                 >
                   <Search size={18} />
-                  {searching ? "Searching…" : "Search rooms"}
+                  {searching ? t("Searching…") : t("Search rooms")}
                 </button>
                 <div className="search-filter-actions">
                   {invalidPrice && (
                     <p id="price-limit-error" role="alert">
-                      Enter a price of 0 KZT or more.
+                      {t("Enter a price of 0 KZT or more.")}
                     </p>
                   )}
                   <button
@@ -803,41 +937,42 @@ export default function HotelPage() {
                     type="button"
                     onClick={resetFilters}
                   >
-                    Reset filters
+                    {t("Reset filters")}
                   </button>
                 </div>
               </form>
               {searched && (
                 <div className="section-title">
-                  <h2>Available rooms</h2>
+                  <h2>{t("Available rooms")}</h2>
                   <span className="muted">
-                    {dateLabel(checkIn)} — {dateLabel(checkOut)}
+                    {dateLabel(checkIn, locale)} {t("—")}{" "}
+                    {dateLabel(checkOut, locale)}
                   </span>
                 </div>
               )}
               {searchResult.status === "loading" ? (
                 <p role="status" className="muted">
-                  Checking availability…
+                  {t("Checking availability…")}
                 </p>
               ) : searchResult.status === "error" ? (
                 <div role="alert" className="notice error">
-                  {searchResult.message}
+                  {t(searchResult.message)}
                 </div>
               ) : searched && types.length === 0 ? (
                 <div className="empty">
                   <BedDouble />
-                  <h3>No rooms available for these dates</h3>
-                  <p>Try different dates or fewer guests.</p>
+                  <h3>{t("No rooms available for these dates")}</h3>
+                  <p>{t("Try different dates or fewer guests.")}</p>
                 </div>
               ) : searched && visibleTypes.length === 0 ? (
                 <div className="empty">
-                  <h3>No available rooms match your filters</h3>
+                  <h3>{t("No available rooms match your filters")}</h3>
                   <button
                     className="button secondary"
                     type="button"
                     onClick={resetFilters}
                   >
-                    Reset filters
+                    {t("Reset filters")}
                   </button>
                 </div>
               ) : searched ? (
@@ -849,12 +984,15 @@ export default function HotelPage() {
                         <div className="room-title">
                           <h3>{type.type_name}</h3>
                           <span>
-                            <Users size={15} /> up to {type.capacity}
+                            <Users size={15} /> {t("up to")} {type.capacity}
                           </span>
                         </div>
                         <p>
                           {type.description ||
-                            `${type.type_name} for up to ${type.capacity} guests.`}
+                            t("{roomType} for up to {count} guests.", {
+                              roomType: type.type_name,
+                              count: type.capacity,
+                            })}
                         </p>
                         <RoomFacts room={type} />
                         <button
@@ -862,14 +1000,15 @@ export default function HotelPage() {
                           className="text-button"
                           onClick={() => setDetails(type)}
                         >
-                          View Details <ChevronRight size={15} />
+                          {t("View Details")} <ChevronRight size={15} />
                         </button>
                         <div className="price">
-                          {money(type.base_rate)} <small>/ night</small>
+                          {money(type.base_rate, locale)}{" "}
+                          <small>{t("/ night")}</small>
                         </div>
                         <div className="room-footer">
                           <span className="availability">
-                            {type.available} available
+                            {type.available} {t("available")}
                           </span>
                           <button
                             className="button small"
@@ -883,7 +1022,7 @@ export default function HotelPage() {
                               setSpecial("");
                             }}
                           >
-                            Book room <ArrowRight size={15} />
+                            {t("Book room")} <ArrowRight size={15} />
                           </button>
                         </div>
                       </div>
@@ -895,8 +1034,310 @@ export default function HotelPage() {
           )}
           {dataLoading && tab !== "search" && tab !== "profile" && (
             <p role="status" className="muted">
-              Loading…
+              {t("Loading…")}
             </p>
+          )}
+          {tab === "finance" && finance && !dataLoading && (
+            <>
+              <div className="panel finance-filter">
+                <form
+                  className="finance-filter-form"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    if (
+                      !financeFromInput ||
+                      !financeToInput ||
+                      financeFromInput > financeToInput
+                    ) {
+                      setError("The period start must not be after its end.");
+                      return;
+                    }
+                    setError("");
+                    setFinanceFrom(financeFromInput);
+                    setFinanceTo(financeToInput);
+                  }}
+                >
+                  <label>
+                    {t("From")}
+                    <input
+                      type="date"
+                      required
+                      value={financeFromInput}
+                      onChange={(event) =>
+                        setFinanceFromInput(event.target.value)
+                      }
+                    />
+                  </label>
+                  <label>
+                    {t("To")}
+                    <input
+                      type="date"
+                      required
+                      value={financeToInput}
+                      onChange={(event) =>
+                        setFinanceToInput(event.target.value)
+                      }
+                    />
+                  </label>
+                  <button className="button small" disabled={busy}>
+                    {t("Apply period")}
+                  </button>
+                </form>
+                <p className="muted">
+                  {t(
+                    "This period applies to the four summary cards and charts; room performance is current, the payments table shows the latest records, and the monthly table shows the last 12 months.",
+                  )}
+                </p>
+                <p className="muted">
+                  {t("Inclusive hotel-local dates (")}
+                  {dateLabel(finance.analytics.from, locale)} {t("–")}{" "}
+                  {dateLabel(finance.analytics.to, locale)}
+                  {t(
+                    "). Money is grouped by payment creation date; booking counts by booking creation date. Cancellations count bookings currently marked cancelled, not cancellations made during the period.",
+                  )}
+                </p>
+              </div>
+              <div className="finance-grid">
+                <article className="panel finance-metric">
+                  <small>{t("Confirmed receipts")}</small>
+                  <strong>
+                    {money(finance.analytics.metrics.collected_revenue, locale)}
+                  </strong>
+                  <span className="muted">
+                    {t("Payment status: paid; created in selected period")}
+                  </span>
+                </article>
+                <article className="panel finance-metric">
+                  <small>{t("Expected payments")}</small>
+                  <strong>
+                    {money(finance.analytics.metrics.pending_payments, locale)}
+                  </strong>
+                  <span className="muted">
+                    {t("Payment status: pending; created in selected period")}
+                  </span>
+                </article>
+                <article className="panel finance-metric">
+                  <small>{t("Bookings")}</small>
+                  <strong>{finance.analytics.metrics.booking_count}</strong>
+                  <span className="muted">
+                    {t("All statuses; created in selected period")}
+                  </span>
+                </article>
+                <article className="panel finance-metric">
+                  <small>{t("Cancellations")}</small>
+                  <strong>{finance.analytics.metrics.cancelled_count}</strong>
+                  <span className="muted">
+                    {t("Currently cancelled bookings created in this period")}
+                  </span>
+                </article>
+                <article className="panel finance-metric">
+                  <small>{t("Value of active bookings")}</small>
+                  <strong>
+                    {money(finance.summary.active_booking_value, locale)}
+                  </strong>
+                  <span className="muted">
+                    {t("All pending and confirmed bookings")}
+                  </span>
+                </article>
+                <article className="panel finance-metric">
+                  <small>{t("Current occupancy")}</small>
+                  <strong>
+                    {finance.summary.occupied_rooms} {t("/")}{" "}
+                    {finance.summary.total_rooms}
+                  </strong>
+                  <span className="muted">
+                    {finance.summary.total_rooms
+                      ? `${Math.round(
+                          (finance.summary.occupied_rooms /
+                            finance.summary.total_rooms) *
+                            100,
+                        )}% ${t("of rooms occupied")}`
+                      : t("No rooms configured")}
+                  </span>
+                </article>
+                <article className="panel finance-metric">
+                  <small>{t("Active bookings")}</small>
+                  <strong>{finance.summary.active_bookings}</strong>
+                  <span className="muted">{t("Pending or confirmed")}</span>
+                </article>
+                <article className="panel finance-metric">
+                  <small>{t("Today’s arrivals / departures")}</small>
+                  <strong>
+                    {finance.summary.arrivals_today} {t("/")}{" "}
+                    {finance.summary.departures_today}
+                  </strong>
+                  <span className="muted">{t("Confirmed stays")}</span>
+                </article>
+                <article className="panel finance-metric">
+                  <small>{t("Rooms under maintenance")}</small>
+                  <strong>{finance.summary.maintenance_rooms}</strong>
+                  <span className="muted">
+                    {finance.summary.ready_rooms} {t("operational rooms")}
+                  </span>
+                </article>
+              </div>
+              <FinanceCharts
+                revenueSeries={finance.analytics.revenueSeries}
+                revenueByRoomType={finance.analytics.revenueByRoomType}
+                bookingStatuses={finance.analytics.bookingStatuses}
+                granularity={finance.analytics.granularity}
+                forecast={finance.analytics.forecast}
+              />
+              <div className="section-title">
+                <h2>{t("Room category performance")}</h2>
+                <button
+                  className="button secondary small"
+                  disabled={busy}
+                  onClick={refresh}
+                >
+                  {t("Refresh dashboard")}
+                </button>
+              </div>
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>{t("Room category")}</th>
+                      <th>{t("Total rooms")}</th>
+                      <th>{t("Occupied")}</th>
+                      <th>{t("Occupancy")}</th>
+                      <th>{t("Maintenance")}</th>
+                      <th>{t("Active bookings")}</th>
+                      <th>{t("Booked nights")}</th>
+                      <th>{t("Average active rate / night")}</th>
+                      <th>{t("Booking value")}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {finance.roomTypes.map((type) => (
+                      <tr key={type.type_code}>
+                        <td>
+                          {type.type_name}
+                          <small>{type.type_code}</small>
+                        </td>
+                        <td>{type.total_rooms}</td>
+                        <td>{type.occupied_rooms}</td>
+                        <td>
+                          {type.total_rooms
+                            ? `${Math.round(
+                                (type.occupied_rooms / type.total_rooms) * 100,
+                              )}%`
+                            : "—"}
+                        </td>
+                        <td>{type.maintenance_rooms}</td>
+                        <td>{type.active_bookings}</td>
+                        <td>{type.booked_nights}</td>
+                        <td>{money(type.average_nightly_rate, locale)}</td>
+                        <td>{money(type.active_booking_value, locale)}</td>
+                      </tr>
+                    ))}
+                    {!finance.roomTypes.length && (
+                      <tr>
+                        <td colSpan={9}>
+                          {t("No room categories configured.")}
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+              <div className="section-title">
+                <h2>{t("Recent payments")}</h2>
+                <span className="muted">{t("Latest 25 records")}</span>
+              </div>
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>{t("Date")}</th>
+                      <th>{t("Booking / room")}</th>
+                      <th>{t("Guest")}</th>
+                      <th>{t("Method")}</th>
+                      <th>{t("Status")}</th>
+                      <th>{t("Amount")}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {finance.payments.map((payment) => (
+                      <tr key={payment.payment_id}>
+                        <td>
+                          {new Date(payment.created_at).toLocaleString(locale, {
+                            timeZone: "Asia/Almaty",
+                          })}
+                        </td>
+                        <td>
+                          {payment.booking_id}
+                          <small>
+                            {t("Room")} {payment.room_number}
+                          </small>
+                        </td>
+                        <td>{payment.full_name}</td>
+                        <td>
+                          {payment.method === "kaspi_qr"
+                            ? t("Kaspi QR")
+                            : t("Card")}
+                        </td>
+                        <td>
+                          <span
+                            className={`badge ${payment.status === "paid" ? "confirmed" : payment.status === "pending" ? "pending" : "cancelled"}`}
+                          >
+                            {t(payment.status)}
+                          </span>
+                        </td>
+                        <td>{money(payment.amount, locale)}</td>
+                      </tr>
+                    ))}
+                    {!finance.payments.length && (
+                      <tr>
+                        <td colSpan={6}>{t("No payment records yet.")}</td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+              <div className="section-title">
+                <h2>{t("Monthly bookings and payments")}</h2>
+                <span className="muted">{t("Last 12 months")}</span>
+              </div>
+              <p className="muted">
+                {t(
+                  "Bookings and payment records are grouped by their creation month.",
+                )}
+              </p>
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>{t("Month")}</th>
+                      <th>{t("Bookings")}</th>
+                      <th>{t("Cancelled")}</th>
+                      <th>{t("Booked nights")}</th>
+                      <th>{t("Booking value")}</th>
+                      <th>{t("Paid")}</th>
+                      <th>{t("Awaiting payment")}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {finance.monthly.map((month) => (
+                      <tr key={month.month}>
+                        <td>{month.month}</td>
+                        <td>{month.booking_count}</td>
+                        <td>{month.cancelled_bookings}</td>
+                        <td>{month.booked_nights}</td>
+                        <td>{money(month.booked_value, locale)}</td>
+                        <td>{money(month.paid_amount, locale)}</td>
+                        <td>{money(month.pending_amount, locale)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <p className="notice finance-note">
+                {t(
+                  "Payments are simulated in this demo; no money is collected. Pending amounts are not counted as collected revenue.",
+                )}
+              </p>
+            </>
           )}
           {tab === "cancellations" &&
             user?.role === "reception" &&
@@ -907,31 +1348,33 @@ export default function HotelPage() {
                   disabled={busy}
                   onClick={refresh}
                 >
-                  Refresh requests
+                  {t("Refresh requests")}
                 </button>
                 {requests.length === 0 ? (
-                  <p className="muted">No requests awaiting review.</p>
+                  <p className="muted">{t("No requests awaiting review.")}</p>
                 ) : (
                   <div className="table-wrap">
                     <table>
                       <thead>
                         <tr>
-                          <th>Booking / room</th>
-                          <th>Guest</th>
-                          <th>Stay</th>
-                          <th>Decision</th>
+                          <th>{t("Booking / room")}</th>
+                          <th>{t("Guest")}</th>
+                          <th>{t("Stay")}</th>
+                          <th>{t("Decision")}</th>
                         </tr>
                       </thead>
                       <tbody>
                         {requests.map((b) => (
                           <tr key={b.booking_id}>
                             <td>
-                              <strong>№ {b.room_number}</strong>
+                              <strong>
+                                {t("№")} {b.room_number}
+                              </strong>
                               <small>{b.booking_id}</small>
                             </td>
                             <td>{b.full_name}</td>
                             <td>
-                              {b.check_in} — {b.check_out}
+                              {b.check_in} {t("—")} {b.check_out}
                             </td>
                             <td>
                               <div className="profile-actions">
@@ -976,14 +1419,14 @@ export default function HotelPage() {
                     {user?.role === "guest" ? "Your bookings" : "Bookings list"}
                   </h2>
                   <p className="muted">
-                    {bookings.length} records
+                    {bookings.length} {t("records")}
                     {user?.role === "housekeeping"
                       ? " · Guest contact details are hidden"
                       : ""}
                   </p>
                 </div>
                 <label>
-                  Arrivals on
+                  {t("Arrivals on")}
                   <input
                     type="date"
                     value={arrival}
@@ -995,37 +1438,99 @@ export default function HotelPage() {
                     className="button secondary"
                     onClick={() => setArrival("")}
                   >
-                    All dates
+                    {t("All dates")}
                   </button>
                 )}
               </div>
               {bookings.length === 0 ? (
                 <div className="empty">
                   <CalendarDays />
-                  <h3>No bookings yet</h3>
+                  <h3>{t("No bookings yet")}</h3>
                   <p>
                     {arrival
-                      ? "No arrivals on this date."
-                      : "Your bookings will appear here."}
+                      ? t("No arrivals on this date.")
+                      : t("Your bookings will appear here.")}
                   </p>
                 </div>
               ) : !staff && !!user ? (
                 <div className="guest-booking-grid">
                   {bookings.map((b) => (
-                    <article className="guest-booking-card panel" key={b.booking_id}>
-                      <div className="booking-card-head"><h3>{b.type_name || "Stay"}</h3><span className={`badge ${b.status}`}>{bookingStatusLabel(b)}</span></div>
-                      <small className="booking-id">Booking {b.booking_id}</small>
-                      {b.room_number && isCurrentStay(b, today) && <p>Room № {b.room_number}</p>}
+                    <article
+                      className="guest-booking-card panel"
+                      key={b.booking_id}
+                    >
+                      <div className="booking-card-head">
+                        <h3>{b.type_name || t("Stay")}</h3>
+                        <span className={`badge ${b.status}`}>
+                          {t(bookingStatusLabel(b))}
+                        </span>
+                      </div>
+                      <small className="booking-id">
+                        {t("Booking {id}", { id: b.booking_id })}
+                      </small>
+                      {b.room_number && isCurrentStay(b, today) && (
+                        <p>
+                          {t("Room number")} № {b.room_number}
+                        </p>
+                      )}
                       <dl className="profile-details stay-details">
-                        <div><dt>Check-in</dt><dd>{dateLabel(b.check_in, true)}</dd></div>
-                        <div><dt>Check-out</dt><dd>{dateLabel(b.check_out, true)}</dd></div>
-                        <div><dt>Guest</dt><dd>{b.full_name}<small>{b.email}</small></dd></div>
-                        <div><dt>Total</dt><dd>{money(b.total || 0)}<small>{money(b.booked_rate)} / night</small></dd></div>
+                        <div>
+                          <dt>{t("Check-in")}</dt>
+                          <dd>{dateLabel(b.check_in, locale, true)}</dd>
+                        </div>
+                        <div>
+                          <dt>{t("Check-out")}</dt>
+                          <dd>{dateLabel(b.check_out, locale, true)}</dd>
+                        </div>
+                        <div>
+                          <dt>{t("Guest")}</dt>
+                          <dd>
+                            {b.full_name}
+                            <small>{b.email}</small>
+                          </dd>
+                        </div>
+                        <div>
+                          <dt>{t("Total")}</dt>
+                          <dd>
+                            {money(b.total || 0, locale)}
+                            <small>
+                              {money(b.booked_rate, locale)} {t("/ night")}
+                            </small>
+                          </dd>
+                        </div>
                       </dl>
-                      <p className="booking-id">Special request: {b.special_request || "—"}</p>
+                      <p className="booking-id">
+                        {t("Special request:")} {b.special_request || "—"}
+                      </p>
                       <div className="profile-actions booking-card-actions">
-                        {b.status === "pending" && <button className="button" disabled={busy} onClick={() => setPaymentBooking(b)}>Pay</button>}
-                        {b.cancellation_status ? <small>Cancellation request: {cancellationRequestLabel(b)}</small> : canRequestCancellation(b) && <button className="button secondary" disabled={busy} onClick={() => { setError(""); setCancellationRequest(b); }}>Request cancellation</button>}
+                        {b.status === "pending" && (
+                          <button
+                            className="button"
+                            disabled={busy}
+                            onClick={() => setPaymentBooking(b)}
+                          >
+                            {t("Pay")}
+                          </button>
+                        )}
+                        {b.cancellation_status ? (
+                          <small>
+                            {t("Cancellation request:")}{" "}
+                            {t(cancellationRequestLabel(b))}
+                          </small>
+                        ) : (
+                          canRequestCancellation(b) && (
+                            <button
+                              className="button secondary"
+                              disabled={busy}
+                              onClick={() => {
+                                setError("");
+                                setCancellationRequest(b);
+                              }}
+                            >
+                              {t("Request cancellation")}
+                            </button>
+                          )
+                        )}
                       </div>
                     </article>
                   ))}
@@ -1035,16 +1540,16 @@ export default function HotelPage() {
                   <table>
                     <thead>
                       <tr>
-                        <th>Booking / room</th>
-                        {user?.role !== "housekeeping" && <th>Guest</th>}
-                        <th>Stay</th>
-                        {user?.role !== "housekeeping" && <th>Price</th>}
-                        <th>Status</th>
-                        <th>Special request</th>
+                        <th>{t("Booking / room")}</th>
+                        {user?.role !== "housekeeping" && <th>{t("Guest")}</th>}
+                        <th>{t("Stay")}</th>
+                        {user?.role !== "housekeeping" && <th>{t("Price")}</th>}
+                        <th>{t("Status")}</th>
+                        <th>{t("Special request")}</th>
                         {(canManage || user?.role === "guest") && (
-                          <th>Actions</th>
+                          <th>{t("Actions")}</th>
                         )}
-                        {canReceive && <th>Reception</th>}
+                        {canReceive && <th>{t("Reception")}</th>}
                       </tr>
                     </thead>
                     <tbody>
@@ -1068,20 +1573,24 @@ export default function HotelPage() {
                             </td>
                           )}
                           <td>
-                            {dateLabel(b.check_in)} — {dateLabel(b.check_out)}
+                            {dateLabel(b.check_in, locale)} {t("—")}{" "}
+                            {dateLabel(b.check_out, locale)}
                             <small>
-                              {b.check_in.slice(0, 4)} · {b.type_name || "Stay"}
+                              {b.check_in.slice(0, 4)} {t("·")}{" "}
+                              {b.type_name || t("Stay")}
                             </small>
                           </td>
                           {user?.role !== "housekeeping" && (
                             <td>
-                              <strong>{money(b.total || 0)}</strong>
-                              <small>{money(b.booked_rate)} / night</small>
+                              <strong>{money(b.total || 0, locale)}</strong>
+                              <small>
+                                {money(b.booked_rate, locale)} {t("/ night")}
+                              </small>
                             </td>
                           )}
                           <td>
                             <span className={`badge ${b.status}`}>
-                              {bookingStatusLabel(b)}
+                              {t(bookingStatusLabel(b))}
                             </span>
                           </td>
                           <td className="request-cell">
@@ -1096,14 +1605,14 @@ export default function HotelPage() {
                                     disabled={busy}
                                     onClick={() => setPaymentBooking(b)}
                                   >
-                                    Pay now
+                                    {t("Pay now")}
                                   </button>
                                 )}
                               {user?.role === "guest" &&
                                 (b.cancellation_status ? (
                                   <small>
-                                    Cancellation request:{" "}
-                                    {cancellationRequestLabel(b)}
+                                    {t("Cancellation request:")}{" "}
+                                    {t(cancellationRequestLabel(b))}
                                   </small>
                                 ) : (
                                   canRequestCancellation(b) && (
@@ -1115,7 +1624,7 @@ export default function HotelPage() {
                                         setCancellationRequest(b);
                                       }}
                                     >
-                                      Request cancellation
+                                      {t("Request cancellation")}
                                     </button>
                                   )
                                 ))}
@@ -1125,7 +1634,7 @@ export default function HotelPage() {
                                   disabled={busy}
                                   onClick={() => setPendingCancellation(b)}
                                 >
-                                  Cancel booking
+                                  {t("Cancel booking")}
                                 </button>
                               )}
                               {canManage && b.status !== "pending" && (
@@ -1147,7 +1656,7 @@ export default function HotelPage() {
                                     })
                                   }
                                 >
-                                  Edit
+                                  {t("Edit")}
                                 </button>
                               )}
                             </td>
@@ -1178,7 +1687,9 @@ export default function HotelPage() {
                                     })
                                   }
                                 >
-                                  {b.checked_in_at ? "Check out" : "Check in"}
+                                  {b.checked_in_at
+                                    ? t("Check out")
+                                    : t("Check in")}
                                 </button>
                               )}
                             </td>
@@ -1196,10 +1707,10 @@ export default function HotelPage() {
               <table>
                 <thead>
                   <tr>
-                    <th>Guest</th>
-                    <th>Contact email</th>
-                    <th>ID</th>
-                    <th>Actions</th>
+                    <th>{t("Guest")}</th>
+                    <th>{t("Contact email")}</th>
+                    <th>{t("ID")}</th>
+                    <th>{t("Actions")}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1220,7 +1731,7 @@ export default function HotelPage() {
                             className="text-button"
                             onClick={() => setEditGuest(g)}
                           >
-                            Edit
+                            {t("Edit")}
                           </button>
                         )}
                         {canManage && (
@@ -1240,15 +1751,15 @@ export default function HotelPage() {
                             }
                           >
                             {g.correction_allowed
-                              ? "Permission active"
-                              : "Authorize corrections"}
+                              ? t("Permission active")
+                              : t("Authorize corrections")}
                           </button>
                         )}
                         {user?.role === "steward" && !g.correction_allowed && (
-                          <small>Manager permission required</small>
+                          <small>{t("Manager permission required")}</small>
                         )}
                         {user?.role === "reception" && (
-                          <span className="muted">View only</span>
+                          <span className="muted">{t("View only")}</span>
                         )}
                       </td>
                     </tr>
@@ -1260,21 +1771,21 @@ export default function HotelPage() {
           {tab === "inventory" && !dataLoading && (
             <>
               <div className="section-title">
-                <h2>Room types and rates</h2>
+                <h2>{t("Room types and rates")}</h2>
                 <span className="muted">
-                  Rate changes apply to new bookings
+                  {t("Rate changes apply to new bookings")}
                 </span>
               </div>
               <div className="rate-grid">
-                {inventory.map((t) => (
+                {inventory.map((type) => (
                   <form
                     className="panel"
-                    key={t.type_code}
+                    key={type.type_code}
                     onSubmit={(e) => {
                       e.preventDefault();
                       const form = new FormData(e.currentTarget);
                       action(async () => {
-                        await api(`room-types/${t.type_code}`, "PATCH", {
+                        await api(`room-types/${type.type_code}`, "PATCH", {
                           baseRate: Number(form.get("rate")),
                           isActive: form.get("active") === "on",
                         });
@@ -1283,19 +1794,20 @@ export default function HotelPage() {
                       });
                     }}
                   >
-                    <h3>{t.type_name}</h3>
+                    <h3>{type.type_name}</h3>
                     <p className="muted">
-                      Up to {t.capacity} guests · {t.type_code}
+                      {t("Up to")} {type.capacity} {t("guests ·")}{" "}
+                      {type.type_code}
                     </p>
                     <label>
-                      Nightly rate (KZT)
+                      {t("Nightly rate (KZT)")}
                       <input
                         name="rate"
                         type="number"
                         min="0"
                         max="99999999.99"
                         step="0.01"
-                        defaultValue={t.base_rate}
+                        defaultValue={type.base_rate}
                         required
                         disabled={!canManage}
                       />
@@ -1304,47 +1816,53 @@ export default function HotelPage() {
                       <input
                         name="active"
                         type="checkbox"
-                        defaultChecked={t.is_active}
+                        defaultChecked={type.is_active}
                         disabled={!canManage}
                       />
-                      Available for booking
+                      {t("Available for booking")}
                     </label>
                     {canManage && (
                       <button className="button secondary" disabled={busy}>
-                        Save rate
+                        {t("Save rate")}
                       </button>
                     )}
                   </form>
                 ))}
               </div>
               <div className="section-title">
-                <h2>Physical rooms</h2>
-                <span className="muted">{rooms.length} rooms</span>
+                <h2>{t("Physical rooms")}</h2>
+                <span className="muted">
+                  {rooms.length} {t("rooms")}
+                </span>
               </div>
               <div className="table-wrap">
                 <table>
                   <thead>
                     <tr>
-                      <th>Room</th>
-                      <th>Room type</th>
-                      <th>Condition</th>
-                      {canManage && <th>Action</th>}
+                      <th>{t("Room")}</th>
+                      <th>{t("Room type")}</th>
+                      <th>{t("Condition")}</th>
+                      {canManage && <th>{t("Action")}</th>}
                     </tr>
                   </thead>
                   <tbody>
                     {rooms.map((r) => (
                       <tr key={r.room_id}>
                         <td>
-                          <strong>№ {r.room_number}</strong>
+                          <strong>
+                            {t("№")} {r.room_number}
+                          </strong>
                         </td>
                         <td>{r.type_code}</td>
                         <td>
                           <span
                             className={`badge ${r.operational_status === "ready" ? "confirmed" : "cancelled"}`}
                           >
-                            {r.operational_status === "ready"
-                              ? "Ready"
-                              : "Maintenance"}
+                            {t(
+                              r.operational_status === "ready"
+                                ? "Ready"
+                                : "Maintenance",
+                            )}
                           </span>
                         </td>
                         {canManage && (
@@ -1366,8 +1884,8 @@ export default function HotelPage() {
                               }
                             >
                               {r.operational_status === "ready"
-                                ? "Set maintenance"
-                                : "Set ready"}
+                                ? t("Set maintenance")
+                                : t("Set ready")}
                             </button>
                           </td>
                         )}
@@ -1393,17 +1911,17 @@ export default function HotelPage() {
                   }}
                 >
                   <label>
-                    New room number
+                    {t("New room number")}
                     <input
                       required
                       maxLength={10}
-                      placeholder="e.g. 302"
+                      placeholder={t("e.g. 302")}
                       value={newRoom}
                       onChange={(e) => setNewRoom(e.target.value)}
                     />
                   </label>
                   <label>
-                    Room type
+                    {t("Room type")}
                     <select
                       value={newType}
                       onChange={(e) => setNewType(e.target.value)}
@@ -1416,7 +1934,7 @@ export default function HotelPage() {
                     </select>
                   </label>
                   <button disabled={busy} className="button">
-                    Add room
+                    {t("Add room")}
                   </button>
                 </form>
               )}
@@ -1425,54 +1943,60 @@ export default function HotelPage() {
           {tab === "quality" && quality && !dataLoading && (
             <>
               <div className="panel">
-                <h2>Duplicate contacts</h2>
+                <h2>{t("Duplicate contacts")}</h2>
                 <p className="muted">
-                  Matching emails may need a manual review. Guest records are
-                  not merged automatically.
+                  {t(
+                    "Matching emails may need a manual review. Guest records are not merged automatically.",
+                  )}
                 </p>
                 {quality.duplicates.length ? (
                   quality.duplicates.map((d) => (
                     <p key={d.email}>
-                      {d.email} <strong>· {d.count} records</strong>
+                      {d.email}{" "}
+                      <strong>
+                        {t("·")} {d.count} {t("records")}
+                      </strong>
                     </p>
                   ))
                 ) : (
                   <p className="quality-ok">
-                    <Check size={18} /> No duplicate emails
+                    <Check size={18} /> {t("No duplicate emails")}
                   </p>
                 )}
               </div>
               <div className="section-title">
-                <h2>Change log</h2>
-                <span className="muted">Last 100 events</span>
+                <h2>{t("Change log")}</h2>
+                <span className="muted">{t("Last 100 events")}</span>
               </div>
               <div className="table-wrap">
                 <table>
                   <thead>
                     <tr>
-                      <th>Time</th>
-                      <th>Action</th>
-                      <th>Record</th>
-                      <th>Role</th>
+                      <th>{t("Time")}</th>
+                      <th>{t("Action")}</th>
+                      <th>{t("Record")}</th>
+                      <th>{t("Role")}</th>
                     </tr>
                   </thead>
                   <tbody>
                     {quality.audit.map((a) => (
                       <tr key={a.id}>
                         <td>
-                          {new Date(a.created_at).toLocaleString("en-GB", {
+                          {new Date(a.created_at).toLocaleString(locale, {
                             timeZone: "Asia/Almaty",
                           })}
                         </td>
                         <td>{a.action}</td>
                         <td>{a.entity_id}</td>
-                        <td>{roles[a.role as keyof typeof roles] || a.role}</td>
+                        <td>
+                          {t(roles[a.role as keyof typeof roles] || a.role)}
+                        </td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
                 {!quality.audit.length && (
-                  <div className="empty">No changes yet</div>
+                  <div className="empty">{t("No changes yet")}</div>
                 )}
               </div>
             </>
@@ -1492,28 +2016,51 @@ export default function HotelPage() {
           )}
           {tab === "profile" && user && user.role !== "guest" && (
             <section className="panel profile-form staff-profile">
-              <div className="profile-banner"><span className="profile-avatar"><UserRound size={28} /></span><div><h2>{roles[user.role]}</h2><p>Staff account</p></div></div>
+              <div className="profile-banner">
+                <span className="profile-avatar">
+                  <UserRound size={28} />
+                </span>
+                <div>
+                  <h2>{t(roles[user.role])}</h2>
+                  <p>{t("Staff account")}</p>
+                </div>
+              </div>
               <dl className="profile-details">
                 <div>
-                  <dt>Account email</dt>
+                  <dt>{t("Account email")}</dt>
                   <dd>{user.email}</dd>
                 </div>
                 <div>
-                  <dt>Role</dt>
-                  <dd>{roles[user.role]}</dd>
+                  <dt>{t("Role")}</dt>
+                  <dd>{t(roles[user.role])}</dd>
                 </div>
               </dl>
               <div className="profile-actions">{passwordButton}</div>
-              <h3>Work shortcuts</h3>
-              <div className="profile-shortcuts">{nav.filter((n) => n.show && n.id !== "profile").map((n) => <button key={n.id} type="button" className="button secondary" onClick={() => navigate(n.id)}><n.icon size={18} />{n.label}<ChevronRight size={16} /></button>)}</div>
+              <h3>{t("Work shortcuts")}</h3>
+              <div className="profile-shortcuts">
+                {nav
+                  .filter((n) => n.show && n.id !== "profile")
+                  .map((n) => (
+                    <button
+                      key={n.id}
+                      type="button"
+                      className="button secondary"
+                      onClick={() => navigate(n.id)}
+                    >
+                      <n.icon size={18} />
+                      {t(n.label)}
+                      <ChevronRight size={16} />
+                    </button>
+                  ))}
+              </div>
             </section>
           )}
-          <footer>BIS project · Hotel Booking System</footer>
+          <footer>{t("BIS project · Hotel Booking System")}</footer>
         </main>
       </div>
       {auth && (
         <Dialog
-          title={authTitles[auth]}
+          title={t(authTitles[auth])}
           onClose={() => {
             if (!busy) {
               setAuth(null);
@@ -1526,22 +2073,24 @@ export default function HotelPage() {
         >
           <p className="muted">
             {auth === "login"
-              ? "Sign in to view or create bookings."
+              ? t("Sign in to view or create bookings.")
               : auth === "register"
-                ? "We’ll email you a link to finish creating your guest account."
+                ? t(
+                    "We’ll email you a link to finish creating your guest account.",
+                  )
                 : auth === "forgot"
-                  ? "Enter your account email to request a password reset."
-                  : "Choose a password for your hotel account."}
+                  ? t("Enter your account email to request a password reset.")
+                  : t("Choose a password for your hotel account.")}
           </p>
           <form className="stack" onSubmit={authenticate}>
             {error && (
               <div className="notice error" role="alert">
-                {error}
+                {localizeNotice(error)}
               </div>
             )}
             {auth === "register" && (
               <label>
-                Full name
+                {t("Full name")}
                 <input
                   autoComplete="name"
                   required
@@ -1554,7 +2103,7 @@ export default function HotelPage() {
             )}
             {(auth === "login" || auth === "register" || auth === "forgot") && (
               <label>
-                Email
+                {t("Email")}
                 <input
                   type="email"
                   autoComplete="username"
@@ -1567,7 +2116,7 @@ export default function HotelPage() {
             )}
             {(auth === "login" || auth === "verify" || auth === "reset") && (
               <label>
-                {auth === "login" ? "Password" : "New password"}
+                {t(auth === "login" ? "Password" : "New password")}
                 <input
                   type="password"
                   autoComplete={
@@ -1579,12 +2128,12 @@ export default function HotelPage() {
                   value={authPassword}
                   onChange={(e) => setAuthPassword(e.target.value)}
                 />
-                <small>At least 12 characters</small>
+                <small>{t("At least 12 characters")}</small>
               </label>
             )}
             {(auth === "verify" || auth === "reset") && (
               <label>
-                Confirm new password
+                {t("Confirm new password")}
                 <input
                   type="password"
                   autoComplete="new-password"
@@ -1596,10 +2145,10 @@ export default function HotelPage() {
             )}
             <button disabled={busy} className="button">
               {busy
-                ? "Please wait…"
+                ? t("Please wait…")
                 : auth === "forgot"
-                  ? "Send reset link"
-                  : authTitles[auth]}
+                  ? t("Send reset link")
+                  : t(authTitles[auth])}
               <ArrowRight size={17} />
             </button>
             {auth === "login" && (
@@ -1613,7 +2162,7 @@ export default function HotelPage() {
                   setError("");
                 }}
               >
-                Forgot password?
+                {t("Forgot password?")}
               </button>
             )}
             <button
@@ -1629,8 +2178,8 @@ export default function HotelPage() {
               }}
             >
               {auth === "login"
-                ? "No account? Register"
-                : "Already registered? Sign in"}
+                ? t("No account? Register")
+                : t("Already registered? Sign in")}
             </button>
           </form>
         </Dialog>
@@ -1641,15 +2190,18 @@ export default function HotelPage() {
             <RoomGallery key={details.type_code} room={details} />
             <p>
               {details.description ||
-                `${details.type_name} for up to ${details.capacity} guests.`}
+                t("{roomType} for up to {count} guests.", {
+                  roomType: details.type_name,
+                  count: details.capacity,
+                })}
             </p>
             <p>
-              <Users size={16} /> Up to {details.capacity} guests
+              <Users size={16} /> {t("Up to")} {details.capacity} {t("guests")}
             </p>
-            <h3>Room facilities</h3>
+            <h3>{t("Room facilities")}</h3>
             <RoomFacts room={details} full />
             <div className="price">
-              {money(details.base_rate)} <small>/ night</small>
+              {money(details.base_rate, locale)} <small>{t("/ night")}</small>
             </div>
             <button
               type="button"
@@ -1665,14 +2217,14 @@ export default function HotelPage() {
                 setSpecial("");
               }}
             >
-              Select room <ArrowRight size={15} />
+              {t("Select room")} <ArrowRight size={15} />
             </button>
           </div>
         </Dialog>
       )}
       {selection && (
         <Dialog
-          title="Booking details"
+          title={t("Booking details")}
           onClose={() => {
             if (!busy) {
               setSelection(null);
@@ -1683,7 +2235,7 @@ export default function HotelPage() {
           <form className="stack" onSubmit={book}>
             {error && (
               <div className="notice error" role="alert">
-                {error}
+                {localizeNotice(error)}
               </div>
             )}
             <RoomGallery key={selection.type_code} room={selection} />
@@ -1693,22 +2245,23 @@ export default function HotelPage() {
               <div>
                 <h3>{selection.type_name}</h3>
                 <p>
-                  {dateLabel(checkIn)} — {dateLabel(checkOut)} · {count} guests
+                  {dateLabel(checkIn, locale)} {t("—")}{" "}
+                  {dateLabel(checkOut, locale)} {t("·")} {count} {t("guests")}
                 </p>
               </div>
             </div>
             {staff && (
               <>
                 <label>
-                  Guest
+                  {t("Guest")}
                   <select
                     value={guestId}
                     onChange={(e) => setGuestId(e.target.value)}
                   >
-                    <option value="">New guest</option>
+                    <option value="">{t("New guest")}</option>
                     {guests.map((g) => (
                       <option key={g.guest_id} value={g.guest_id}>
-                        {g.full_name} · {g.email}
+                        {g.full_name} {t("·")} {g.email}
                       </option>
                     ))}
                   </select>
@@ -1716,7 +2269,7 @@ export default function HotelPage() {
                 {!guestId && (
                   <>
                     <label>
-                      Full name
+                      {t("Full name")}
                       <input
                         required
                         minLength={2}
@@ -1726,7 +2279,7 @@ export default function HotelPage() {
                       />
                     </label>
                     <label>
-                      Email
+                      {t("Email")}
                       <input
                         type="email"
                         required
@@ -1740,19 +2293,22 @@ export default function HotelPage() {
               </>
             )}
             <label>
-              Special request <small>Optional · visible to hotel staff</small>
+              {t("Special request")}{" "}
+              <small>{t("Optional · visible to hotel staff")}</small>
               <textarea
                 maxLength={500}
                 rows={3}
                 value={special}
                 onChange={(e) => setSpecial(e.target.value)}
-                placeholder="e.g. a quiet room"
+                placeholder={t("e.g. a quiet room")}
               />
             </label>
             <div className="total">
               <span>
-                Estimated total for the stay
-                <small>{money(selection.base_rate)} / night</small>
+                {t("Estimated total for the stay")}
+                <small>
+                  {money(selection.base_rate, locale)} {t("/ night")}
+                </small>
               </span>
               <strong>
                 {money(
@@ -1760,20 +2316,23 @@ export default function HotelPage() {
                     Math.round(
                       (Date.parse(checkOut) - Date.parse(checkIn)) / 86400000,
                     ),
+                  locale,
                 )}
               </strong>
             </div>
             <p className="muted">
               {user?.role === "guest"
-                ? "The room is reserved when you book. Continue to demo payment from My bookings."
-                : "A physical room is assigned when you confirm."}
+                ? t(
+                    "The room is reserved when you book. Continue to demo payment from My bookings.",
+                  )
+                : t("A physical room is assigned when you confirm.")}
             </p>
             <button disabled={busy} className="button">
               {busy
-                ? "Booking…"
+                ? t("Booking…")
                 : user?.role === "guest"
-                  ? "Book room"
-                  : "Confirm booking"}
+                  ? t("Book room")
+                  : t("Confirm booking")}
               <Check size={17} />
             </button>
           </form>
@@ -1814,44 +2373,44 @@ export default function HotelPage() {
           >
             {error && (
               <div className="notice error" role="alert">
-                {error}
+                {localizeNotice(error)}
               </div>
             )}
-            <p>Booking {cancellationRequest.booking_id}</p>
+            <p>{t("Booking {id}", { id: cancellationRequest.booking_id })}</p>
             <dl className="profile-details stay-details">
               <div>
-                <dt>Room type</dt>
+                <dt>{t("Room type")}</dt>
                 <dd>{cancellationRequest.type_name}</dd>
               </div>
               <div>
-                <dt>Check-in</dt>
+                <dt>{t("Check-in")}</dt>
                 <dd>
                   <time dateTime={cancellationRequest.check_in}>
-                    {dateLabel(cancellationRequest.check_in, true)}
+                    {dateLabel(cancellationRequest.check_in, locale, true)}
                   </time>
                 </dd>
               </div>
               <div>
-                <dt>Check-out</dt>
+                <dt>{t("Check-out")}</dt>
                 <dd>
                   <time dateTime={cancellationRequest.check_out}>
-                    {dateLabel(cancellationRequest.check_out, true)}
+                    {dateLabel(cancellationRequest.check_out, locale, true)}
                   </time>
                 </dd>
               </div>
             </dl>
             <p className="muted">
-              Your booking stays active while the request is reviewed.
+              {t("Your booking stays active while the request is reviewed.")}
             </p>
             <button className="button" disabled={busy}>
-              {busy ? "Sending request…" : "Send request"}
+              {busy ? t("Sending request…") : t("Send request")}
             </button>
           </form>
         </Dialog>
       )}
       {pendingCancellation && (
         <Dialog
-          title="Cancel booking"
+          title={t("Cancel booking")}
           onClose={() => setPendingCancellation(null)}
         >
           <form
@@ -1873,22 +2432,22 @@ export default function HotelPage() {
           >
             {error && (
               <div className="notice error" role="alert">
-                {error}
+                {localizeNotice(error)}
               </div>
             )}
             <p>
-              Cancel booking {pendingCancellation.booking_id} and release the
-              room?
+              {t("Cancel booking")} {pendingCancellation.booking_id}{" "}
+              {t("and release the room?")}
             </p>
             <button className="button" disabled={busy}>
-              Cancel booking
+              {t("Cancel booking")}
             </button>
           </form>
         </Dialog>
       )}
       {edit && (
         <Dialog
-          title={`Booking ${edit.booking_id}`}
+          title={t("Booking {id}", { id: edit.booking_id })}
           onClose={() => {
             if (!busy) {
               setEdit(null);
@@ -1916,11 +2475,11 @@ export default function HotelPage() {
           >
             {error && (
               <div className="notice error" role="alert">
-                {error}
+                {localizeNotice(error)}
               </div>
             )}
             <label>
-              Check-in
+              {t("Check-in")}
               <input
                 type="date"
                 required
@@ -1929,7 +2488,7 @@ export default function HotelPage() {
               />
             </label>
             <label>
-              Check-out
+              {t("Check-out")}
               <input
                 type="date"
                 required
@@ -1941,7 +2500,7 @@ export default function HotelPage() {
               />
             </label>
             <label>
-              Physical room
+              {t("Physical room")}
               <select
                 value={edit.room_id ?? ""}
                 onChange={(e) =>
@@ -1952,16 +2511,16 @@ export default function HotelPage() {
                   .filter((r) => r.type_code === edit.type_code)
                   .map((r) => (
                     <option key={r.room_id} value={r.room_id}>
-                      № {r.room_number}
+                      {t("№")} {r.room_number}
                       {r.operational_status === "maintenance"
-                        ? " · maintenance"
+                        ? ` · ${t("maintenance")}`
                         : ""}
                     </option>
                   ))}
               </select>
             </label>
             <label>
-              Status
+              {t("Status")}
               <select
                 value={edit.status}
                 onChange={(e) => setEdit({ ...edit, status: e.target.value })}
@@ -1969,14 +2528,14 @@ export default function HotelPage() {
                 {(["confirmed", "cancelled", "completed"] as const).map(
                   (id) => (
                     <option key={id} value={id}>
-                      {statuses[id]}
+                      {t(statuses[id])}
                     </option>
                   ),
                 )}
               </select>
             </label>
             <label>
-              Special request
+              {t("Special request")}
               <textarea
                 maxLength={500}
                 value={edit.special_request || ""}
@@ -1986,18 +2545,18 @@ export default function HotelPage() {
               />
             </label>
             <p className="muted">
-              The booked rate of {money(edit.booked_rate)} / night is kept.
-              Cancellation and completion are final.
+              {t("The booked rate of")} {money(edit.booked_rate, locale)}{" "}
+              {t("/ night is kept. Cancellation and completion are final.")}
             </p>
             <button className="button" disabled={busy}>
-              Save changes
+              {t("Save changes")}
             </button>
           </form>
         </Dialog>
       )}
       {editGuest && (
         <Dialog
-          title="Edit guest details"
+          title={t("Edit guest details")}
           onClose={() => {
             if (!busy) {
               setEditGuest(null);
@@ -2022,11 +2581,11 @@ export default function HotelPage() {
           >
             {error && (
               <div className="notice error" role="alert">
-                {error}
+                {localizeNotice(error)}
               </div>
             )}
             <label>
-              Name
+              {t("Name")}
               <input
                 required
                 minLength={2}
@@ -2038,7 +2597,7 @@ export default function HotelPage() {
               />
             </label>
             <label>
-              Contact email
+              {t("Contact email")}
               <input
                 type="email"
                 required
@@ -2049,11 +2608,12 @@ export default function HotelPage() {
               />
             </label>
             <p className="muted">
-              This is the booking contact. The account sign-in email is not
-              changed.
+              {t(
+                "This is the booking contact. The account sign-in email is not changed.",
+              )}
             </p>
             <button disabled={busy} className="button">
-              Save corrections
+              {t("Save corrections")}
             </button>
           </form>
         </Dialog>
