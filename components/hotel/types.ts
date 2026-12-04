@@ -16,13 +16,14 @@ export type RoomType = {
 export type Room = {
   room_id: number;
   room_number: string;
+  floor: number | null;
   type_code: string;
   operational_status: "ready" | "maintenance";
 };
-export const cancellationLabels = {
-  pending: "Awaiting review",
+const cancellationLabels = {
+  pending: "Pending",
   approved: "Approved",
-  rejected: "Declined",
+  rejected: "Rejected",
   closed: "Closed — stay already started or completed",
 };
 export type Booking = {
@@ -31,19 +32,32 @@ export type Booking = {
   checked_out_at: string | null;
   booking_id: string;
   guest_id: string;
-  room_id: number;
+  room_id: number | null;
   check_in: string;
   check_out: string;
   status: string;
   booked_rate: string;
   special_request: string | null;
-  room_number: string;
+  room_number: string | null;
+  floor: number | null;
   type_code: string;
   type_name: string;
   full_name?: string;
   email?: string;
   total?: string;
 };
+export function cancellationRequestLabel(booking: Booking) {
+  return booking.cancellation_status
+    ? cancellationLabels[booking.cancellation_status]
+    : "None";
+}
+export function canRequestCancellation(booking: Booking) {
+  return (
+    (booking.status === "confirmed" || booking.status === "pending") &&
+    !booking.checked_in_at &&
+    !booking.cancellation_status
+  );
+}
 export type Guest = {
   guest_id: string;
   full_name: string;
@@ -66,12 +80,31 @@ export const money = (value: string | number, locale = "en-GB") =>
     currency: "KZT",
     maximumFractionDigits: 2,
   }).format(Number(value));
-export const dateLabel = (value: string, locale = "en-GB") =>
-  new Intl.DateTimeFormat(locale, {
+export function dateLabel(
+  value: string,
+  locale?: string,
+  includeYear?: boolean,
+): string;
+export function dateLabel(value: string, includeYear?: boolean): string;
+export function dateLabel(
+  value: string,
+  localeOrIncludeYear: string | boolean = "en-GB",
+  includeYear = false,
+) {
+  const locale =
+    typeof localeOrIncludeYear === "string" ? localeOrIncludeYear : "en-GB";
+  const showYear =
+    typeof localeOrIncludeYear === "boolean"
+      ? localeOrIncludeYear
+      : includeYear;
+
+  return new Intl.DateTimeFormat(locale, {
     day: "numeric",
     month: "short",
+    year: showYear ? "numeric" : undefined,
     timeZone: "UTC",
   }).format(new Date(value.slice(0, 10) + "T00:00:00Z"));
+}
 export const roles = {
   admin: "Administrator",
   guest: "Guest",
@@ -86,6 +119,11 @@ export const statuses: Record<string, string> = {
   cancelled: "Cancelled",
   completed: "Completed",
 };
+export function bookingStatusLabel(booking: Booking) {
+  return booking.status === "confirmed" && booking.checked_in_at
+    ? "Checked in"
+    : statuses[booking.status];
+}
 export async function api<T>(
   path: string,
   method = "GET",

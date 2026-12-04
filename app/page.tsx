@@ -20,9 +20,12 @@ import { Dialog } from "@/components/hotel/dialog";
 import { GuestProfile } from "@/components/hotel/guest-profile";
 import { PaymentDialog } from "@/components/hotel/payment-dialog";
 import { LanguageSwitcher, useI18n } from "@/components/hotel/i18n";
+import { hotelDateFormatter, isCurrentStay } from "@/lib/stays";
 import {
   api,
-  cancellationLabels,
+  bookingStatusLabel,
+  cancellationRequestLabel,
+  canRequestCancellation,
   dateLabel,
   money,
   roles,
@@ -162,33 +165,28 @@ type FinanceDashboard = {
 function RoomGallery({ room }: { room: DetailedRoom }) {
   const { t } = useI18n();
   const [index, setIndex] = useState(0);
-  const photos = room.photos?.length ? room.photos : ["/placeholder.jpg"];
-  const current = index % photos.length;
+  const photos = room.photos?.length ? room.photos : [];
+  const current = index % Math.max(photos.length, 1);
+  if (!photos.length)
+    return (
+      <div className="room-photo-empty">
+        <BedDouble size={40} />
+        <span>{t("Room photos unavailable")}</span>
+      </div>
+    );
   return (
-    <div style={{ position: "relative", width: "100%" }}>
+    <div className="room-gallery">
       <img
         src={photos[current]}
         alt={t("{roomType} — photo {number}", {
           roomType: room.type_name,
           number: current + 1,
         })}
-        style={{
-          width: "100%",
-          height: 220,
-          objectFit: "cover",
-          display: "block",
-          borderRadius: 10,
-        }}
+        className="room-photo"
+        loading="lazy"
       />
       {photos.length > 1 && (
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            padding: "8px 0",
-          }}
-        >
+        <div className="gallery-controls">
           <button
             type="button"
             className="button secondary small"
@@ -233,33 +231,17 @@ function RoomFacts({
     ? (room.amenities ?? [])
     : (room.amenities ?? []).slice(0, 4);
   return (
-    <div style={{ display: "grid", gap: 10, margin: "12px 0" }}>
-      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+    <div className="room-facts">
+      <div className="room-fact-row">
         {facts.map((fact, i) => (
-          <span
-            key={i}
-            style={{
-              border: "1px solid #cbd5e1",
-              borderRadius: 6,
-              padding: "4px 8px",
-              fontSize: 13,
-            }}
-          >
+          <span key={i} className="room-fact">
             {fact}
           </span>
         ))}
       </div>
-      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+      <div className="room-fact-row">
         {amenities.map((item) => (
-          <span
-            key={item}
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 4,
-              fontSize: 13,
-            }}
-          >
+          <span key={item} className="room-amenity">
             <Check size={14} />
             {item}
           </span>
@@ -283,7 +265,8 @@ export default function HotelPage() {
   const { locale, t } = useI18n();
   const [user, setUser] = useState<User | null>(null),
     [ready, setReady] = useState(false),
-    [today, setToday] = useState("");
+    [today, setToday] = useState(""),
+    [hotelTimeZone, setHotelTimeZone] = useState("");
   const [tab, setTab] = useState<Tab>("search"),
     [busy, setBusy] = useState(false),
     [message, setMessage] = useState(""),
@@ -329,6 +312,9 @@ export default function HotelPage() {
     [finance, setFinance] = useState<FinanceDashboard | null>(null);
   const [edit, setEdit] = useState<Booking | null>(null),
     [paymentBooking, setPaymentBooking] = useState<Booking | null>(null),
+    [cancellationRequest, setCancellationRequest] = useState<Booking | null>(
+      null,
+    ),
     [pendingCancellation, setPendingCancellation] = useState<Booking | null>(
       null,
     ),
@@ -404,7 +390,11 @@ export default function HotelPage() {
     });
   }
   async function session() {
-    const data = await api<{ user: User | null; today: string }>("session");
+    const data = await api<{
+      user: User | null;
+      today: string;
+      hotelTimeZone: string;
+    }>("session");
     setUser(data.user);
     if (data.user && ["admin", "manager"].includes(data.user.role))
       setTab((current) => (current === "search" ? "finance" : current));
@@ -423,6 +413,7 @@ export default function HotelPage() {
     setFinanceTo((value) => value || data.today);
     setFinanceFromInput((value) => value || defaultFrom);
     setFinanceToInput((value) => value || data.today);
+    setHotelTimeZone(data.hotelTimeZone);
     setCheckIn((v) => v || data.today);
     setCheckOut((v) => v || plusDay(data.today, 1));
     setReady(true);
@@ -447,6 +438,27 @@ export default function HotelPage() {
       setReady(true);
     });
   }, []);
+  useEffect(() => {
+    if (!hotelTimeZone) return;
+    const format = hotelDateFormatter(hotelTimeZone);
+    let timer: number | undefined;
+
+    function updateDay() {
+      const now = new Date();
+      setToday(format.format(now));
+      window.clearTimeout(timer);
+      timer = window.setTimeout(updateDay, 60_000 - (now.getTime() % 60_000));
+    }
+
+    updateDay();
+    window.addEventListener("focus", updateDay);
+    document.addEventListener("visibilitychange", updateDay);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("focus", updateDay);
+      document.removeEventListener("visibilitychange", updateDay);
+    };
+  }, [hotelTimeZone]);
   useEffect(() => {
     if (!user || tab === "profile") return;
     if (tab === "finance" && (!financeFrom || !financeTo)) return;
@@ -702,10 +714,14 @@ export default function HotelPage() {
     </button>
   );
   return (
-    <div className="app-shell">
+    <div className={`app-shell ${staff ? "staff-shell" : "guest-shell"}`}>
       <aside className="sidebar">
         <a className="brand" href="/">
-          {t("Hotel Booking System")}
+          <BedDouble size={28} aria-hidden="true" />
+          <span>
+            {t("Hotel Booking System")}
+            <small>{t("Comfort in every stay")}</small>
+          </span>
         </a>
         <nav aria-label={t("Main navigation")}>
           {nav
@@ -714,6 +730,7 @@ export default function HotelPage() {
               <button
                 key={n.id}
                 className={tab === n.id ? "nav-item active" : "nav-item"}
+                aria-current={tab === n.id ? "page" : undefined}
                 onClick={() => navigate(n.id)}
               >
                 <n.icon size={19} />
@@ -769,7 +786,11 @@ export default function HotelPage() {
         <main>
           <div className="page-heading">
             <div>
-              <h1>{t(titles[tab])}</h1>
+              <h1>
+                {t(
+                  tab === "bookings" && !staff ? "Your bookings" : titles[tab],
+                )}
+              </h1>
               {tab !== "profile" && (
                 <p className="muted">{t(subtitles[tab])}</p>
               )}
@@ -801,6 +822,18 @@ export default function HotelPage() {
           )}
           {tab === "search" && (
             <>
+              {!staff && (
+                <section className="stay-hero">
+                  <div>
+                    <span className="stay-eyebrow">{t("YOUR NEXT STAY")}</span>
+                    <h2>{t("Find your perfect stay.")}</h2>
+                    <p>
+                      {t("Discover a comfortable room for your next visit.")}
+                    </p>
+                  </div>
+                  <BedDouble size={64} aria-hidden="true" />
+                </section>
+              )}
               <form
                 className="search-bar"
                 aria-label={t("Room search")}
@@ -989,7 +1022,7 @@ export default function HotelPage() {
                               setSpecial("");
                             }}
                           >
-                            {t("Select")} <ArrowRight size={15} />
+                            {t("Book room")} <ArrowRight size={15} />
                           </button>
                         </div>
                       </div>
@@ -1415,12 +1448,95 @@ export default function HotelPage() {
                   <h3>{t("No bookings yet")}</h3>
                   <p>
                     {arrival
-                      ? "No arrivals on this date."
-                      : "Your bookings will appear here."}
+                      ? t("No arrivals on this date.")
+                      : t("Your bookings will appear here.")}
                   </p>
                 </div>
+              ) : !staff && !!user ? (
+                <div className="guest-booking-grid">
+                  {bookings.map((b) => (
+                    <article
+                      className="guest-booking-card panel"
+                      key={b.booking_id}
+                    >
+                      <div className="booking-card-head">
+                        <h3>{b.type_name || t("Stay")}</h3>
+                        <span className={`badge ${b.status}`}>
+                          {t(bookingStatusLabel(b))}
+                        </span>
+                      </div>
+                      <small className="booking-id">
+                        {t("Booking {id}", { id: b.booking_id })}
+                      </small>
+                      {b.room_number && isCurrentStay(b, today) && (
+                        <p>
+                          {t("Room number")} № {b.room_number}
+                        </p>
+                      )}
+                      <dl className="profile-details stay-details">
+                        <div>
+                          <dt>{t("Check-in")}</dt>
+                          <dd>{dateLabel(b.check_in, locale, true)}</dd>
+                        </div>
+                        <div>
+                          <dt>{t("Check-out")}</dt>
+                          <dd>{dateLabel(b.check_out, locale, true)}</dd>
+                        </div>
+                        <div>
+                          <dt>{t("Guest")}</dt>
+                          <dd>
+                            {b.full_name}
+                            <small>{b.email}</small>
+                          </dd>
+                        </div>
+                        <div>
+                          <dt>{t("Total")}</dt>
+                          <dd>
+                            {money(b.total || 0, locale)}
+                            <small>
+                              {money(b.booked_rate, locale)} {t("/ night")}
+                            </small>
+                          </dd>
+                        </div>
+                      </dl>
+                      <p className="booking-id">
+                        {t("Special request:")} {b.special_request || "—"}
+                      </p>
+                      <div className="profile-actions booking-card-actions">
+                        {b.status === "pending" && (
+                          <button
+                            className="button"
+                            disabled={busy}
+                            onClick={() => setPaymentBooking(b)}
+                          >
+                            {t("Pay")}
+                          </button>
+                        )}
+                        {b.cancellation_status ? (
+                          <small>
+                            {t("Cancellation request:")}{" "}
+                            {t(cancellationRequestLabel(b))}
+                          </small>
+                        ) : (
+                          canRequestCancellation(b) && (
+                            <button
+                              className="button secondary"
+                              disabled={busy}
+                              onClick={() => {
+                                setError("");
+                                setCancellationRequest(b);
+                              }}
+                            >
+                              {t("Request cancellation")}
+                            </button>
+                          )
+                        )}
+                      </div>
+                    </article>
+                  ))}
+                </div>
               ) : (
-                <div className="table-wrap">
+                <div className="table-wrap booking-table">
                   <table>
                     <thead>
                       <tr>
@@ -1440,10 +1556,15 @@ export default function HotelPage() {
                       {bookings.map((b) => (
                         <tr key={b.booking_id}>
                           <td>
-                            <strong>
-                              {t("№")} {b.room_number}
-                            </strong>
-                            <small>{b.booking_id}</small>
+                            {b.room_number &&
+                            (staff || isCurrentStay(b, today)) ? (
+                              <>
+                                <strong>№ {b.room_number}</strong>
+                                <small>{b.booking_id}</small>
+                              </>
+                            ) : (
+                              <strong>{b.booking_id}</strong>
+                            )}
                           </td>
                           {user?.role !== "housekeeping" && (
                             <td>
@@ -1456,7 +1577,7 @@ export default function HotelPage() {
                             {dateLabel(b.check_out, locale)}
                             <small>
                               {b.check_in.slice(0, 4)} {t("·")}{" "}
-                              {b.type_name || "Stay"}
+                              {b.type_name || t("Stay")}
                             </small>
                           </td>
                           {user?.role !== "housekeeping" && (
@@ -1469,9 +1590,7 @@ export default function HotelPage() {
                           )}
                           <td>
                             <span className={`badge ${b.status}`}>
-                              {b.status === "confirmed" && b.checked_in_at
-                                ? t("Checked in")
-                                : t(statuses[b.status])}
+                              {t(bookingStatusLabel(b))}
                             </span>
                           </td>
                           <td className="request-cell">
@@ -1486,35 +1605,24 @@ export default function HotelPage() {
                                     disabled={busy}
                                     onClick={() => setPaymentBooking(b)}
                                   >
-                                    {t("Pay")}
+                                    {t("Pay now")}
                                   </button>
                                 )}
                               {user?.role === "guest" &&
                                 (b.cancellation_status ? (
                                   <small>
-                                    {t("Cancellation:")}{" "}
-                                    {t(
-                                      cancellationLabels[b.cancellation_status],
-                                    )}
+                                    {t("Cancellation request:")}{" "}
+                                    {t(cancellationRequestLabel(b))}
                                   </small>
                                 ) : (
-                                  ["confirmed", "pending"].includes(b.status) &&
-                                  !b.checked_in_at && (
+                                  canRequestCancellation(b) && (
                                     <button
                                       className="text-button"
                                       disabled={busy}
-                                      onClick={() =>
-                                        action(async () => {
-                                          await api(
-                                            "cancellations/" + b.booking_id,
-                                            "POST",
-                                          );
-                                          setMessage(
-                                            "Cancellation requested. You can follow the decision in My profile.",
-                                          );
-                                          refresh();
-                                        })
-                                      }
+                                      onClick={() => {
+                                        setError("");
+                                        setCancellationRequest(b);
+                                      }}
                                     >
                                       {t("Request cancellation")}
                                     </button>
@@ -1899,12 +2007,24 @@ export default function HotelPage() {
               email={user.email}
               today={today}
               passwordButton={passwordButton}
-              onViewBookings={() => navigate("bookings")}
+              onViewBookings={() => {
+                setArrival("");
+                navigate("bookings");
+              }}
               onFindRoom={() => navigate("search")}
             />
           )}
           {tab === "profile" && user && user.role !== "guest" && (
-            <section className="panel profile-form">
+            <section className="panel profile-form staff-profile">
+              <div className="profile-banner">
+                <span className="profile-avatar">
+                  <UserRound size={28} />
+                </span>
+                <div>
+                  <h2>{t(roles[user.role])}</h2>
+                  <p>{t("Staff account")}</p>
+                </div>
+              </div>
               <dl className="profile-details">
                 <div>
                   <dt>{t("Account email")}</dt>
@@ -1916,6 +2036,23 @@ export default function HotelPage() {
                 </div>
               </dl>
               <div className="profile-actions">{passwordButton}</div>
+              <h3>{t("Work shortcuts")}</h3>
+              <div className="profile-shortcuts">
+                {nav
+                  .filter((n) => n.show && n.id !== "profile")
+                  .map((n) => (
+                    <button
+                      key={n.id}
+                      type="button"
+                      className="button secondary"
+                      onClick={() => navigate(n.id)}
+                    >
+                      <n.icon size={18} />
+                      {t(n.label)}
+                      <ChevronRight size={16} />
+                    </button>
+                  ))}
+              </div>
             </section>
           )}
           <footer>{t("BIS project · Hotel Booking System")}</footer>
@@ -2207,6 +2344,70 @@ export default function HotelPage() {
           onClose={() => setPaymentBooking(null)}
         />
       )}
+      {cancellationRequest && (
+        <Dialog
+          title="Request cancellation"
+          onClose={() => {
+            if (!busy) {
+              setCancellationRequest(null);
+              setError("");
+            }
+          }}
+        >
+          <form
+            className="stack"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void action(async () => {
+                await api(
+                  `cancellations/${encodeURIComponent(cancellationRequest.booking_id)}`,
+                  "POST",
+                );
+                setCancellationRequest(null);
+                setMessage(
+                  "Cancellation requested. You can follow the decision in My profile.",
+                );
+                refresh();
+              });
+            }}
+          >
+            {error && (
+              <div className="notice error" role="alert">
+                {localizeNotice(error)}
+              </div>
+            )}
+            <p>{t("Booking {id}", { id: cancellationRequest.booking_id })}</p>
+            <dl className="profile-details stay-details">
+              <div>
+                <dt>{t("Room type")}</dt>
+                <dd>{cancellationRequest.type_name}</dd>
+              </div>
+              <div>
+                <dt>{t("Check-in")}</dt>
+                <dd>
+                  <time dateTime={cancellationRequest.check_in}>
+                    {dateLabel(cancellationRequest.check_in, locale, true)}
+                  </time>
+                </dd>
+              </div>
+              <div>
+                <dt>{t("Check-out")}</dt>
+                <dd>
+                  <time dateTime={cancellationRequest.check_out}>
+                    {dateLabel(cancellationRequest.check_out, locale, true)}
+                  </time>
+                </dd>
+              </div>
+            </dl>
+            <p className="muted">
+              {t("Your booking stays active while the request is reviewed.")}
+            </p>
+            <button className="button" disabled={busy}>
+              {busy ? t("Sending request…") : t("Send request")}
+            </button>
+          </form>
+        </Dialog>
+      )}
       {pendingCancellation && (
         <Dialog
           title={t("Cancel booking")}
@@ -2263,7 +2464,7 @@ export default function HotelPage() {
                   status: edit.status,
                   checkIn: edit.check_in,
                   checkOut: edit.check_out,
-                  roomId: edit.room_id,
+                  roomId: edit.room_id ?? undefined,
                   specialRequest: edit.special_request || "",
                 });
                 setEdit(null);
@@ -2301,7 +2502,7 @@ export default function HotelPage() {
             <label>
               {t("Physical room")}
               <select
-                value={edit.room_id}
+                value={edit.room_id ?? ""}
                 onChange={(e) =>
                   setEdit({ ...edit, room_id: Number(e.target.value) })
                 }

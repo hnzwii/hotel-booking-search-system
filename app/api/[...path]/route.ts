@@ -11,6 +11,11 @@ import {
 } from "@/lib/server/bookings";
 import { createPayment, getPayment, getPayments } from "@/lib/server/payments";
 import {
+  availableRoom,
+  availableRoomsByFloor,
+} from "@/lib/server/room-availability";
+import { isCurrentStay, type StayState } from "@/lib/stays";
+import {
   checkOrigin,
   currentUser,
   requireUser,
@@ -22,8 +27,12 @@ import {
   checkDates,
   dateValue,
   guestFields,
+  hotelTimeZone,
   hotelToday,
   HttpError,
+  profileUpdateFields,
+  roomAvailabilityFields,
+  roomFloor,
   stayFields,
 } from "@/lib/server/validation";
 import { forecastRevenue } from "@/lib/server/finance-forecast";
@@ -43,6 +52,13 @@ function shiftDate(value: string, days: number) {
   date.setUTCDate(date.getUTCDate() + days);
   return date.toISOString().slice(0, 10);
 }
+
+const hideAssignedRoom = <T extends object>(booking: T) => ({
+  ...booking,
+  room_id: null,
+  room_number: null,
+  floor: null,
+});
 async function handle(
   request: Request,
   { params }: { params: Promise<{ path: string[] }> },
@@ -64,7 +80,11 @@ async function handle(
       return json({ status: "ok" });
     }
     if (path === "session" && method === "GET")
-      return json({ user: await currentUser(), today: hotelToday() });
+      return json({
+        user: await currentUser(),
+        today: hotelToday(),
+        hotelTimeZone,
+      });
     if (path === "login" && method === "POST") {
       const data = credentials.parse(await body());
       const permitted = await transaction(async (db) => {
@@ -169,13 +189,21 @@ async function handle(
       return json({
         types: (
           await pool.query(
-            `SELECT t.*,count(r.room_id)::int AS available FROM room_types t JOIN rooms r USING(type_code) WHERE t.is_active AND t.capacity >= $3 AND r.operational_status='ready' AND NOT EXISTS(SELECT 1 FROM bookings b WHERE b.room_id=r.room_id AND b.status IN ('pending','confirmed') AND b.check_in<$2 AND b.check_out>$1) GROUP BY t.type_code ORDER BY t.base_rate`,
+            `SELECT t.*,count(r.room_id)::int AS available FROM room_types t JOIN rooms r USING(type_code) WHERE t.is_active AND t.capacity >= $3 AND ${availableRoom} GROUP BY t.type_code ORDER BY t.base_rate`,
             [data.checkIn, data.checkOut, data.guests],
           )
         ).rows,
       });
     }
     const actor = await requireUser();
+    if (path === "rooms/availability" && method === "GET") {
+      await requireUser(["admin", "manager", "reception"]);
+      const data = roomAvailabilityFields.parse(
+        Object.fromEntries(url.searchParams),
+      );
+      checkDates(data.checkIn, data.checkOut);
+      return json(await availableRoomsByFloor(data));
+    }
     if (path === "profile/password" && method === "POST") {
       await transaction((db) => sendAccountLink(db, actor.email, "reset"));
       return json({ ok: true });
@@ -415,15 +443,33 @@ async function handle(
       });
     if (path === "profile" && method === "PATCH") {
       await requireUser(["guest"]);
-      const data = guestFields.omit({ email: true }).parse(await body());
-      await transaction(async (db) => {
-        await db.query("UPDATE guests SET full_name=$1 WHERE guest_id=$2", [
-          data.fullName,
-          actor.guest_id,
-        ]);
+      const data = profileUpdateFields.parse(await body());
+      const names = "firstName" in data ? data : null;
+      const legacyName = "fullName" in data ? data.fullName : null;
+      const profile = await transaction(async (db) => {
+        const updated = await db.query(
+          `UPDATE guests SET full_name=COALESCE($1, full_name),
+             first_name=COALESCE($2, first_name), last_name=COALESCE($3, last_name),
+             country=CASE WHEN $4::boolean THEN $5 ELSE country END,
+             phone=CASE WHEN $6::boolean THEN $7 ELSE phone END
+           WHERE guest_id=$8
+           RETURNING full_name, first_name, last_name, email, country, phone`,
+          [
+            names ? `${names.firstName} ${names.lastName}` : legacyName,
+            names?.firstName ?? null,
+            names?.lastName ?? null,
+            data.country !== undefined,
+            data.country ?? null,
+            data.phone !== undefined,
+            data.phone ?? null,
+            actor.guest_id,
+          ],
+        );
+        if (!updated.rowCount) throw new HttpError(404, "Guest not found");
         await audit(db, actor, "guest.profile", actor.guest_id!);
+        return updated.rows[0];
       });
-      return json({ ok: true });
+      return json({ ok: true, profile });
     }
     if (path === "cancellations" && method === "GET") {
       await requireUser(["reception"]);
@@ -491,12 +537,15 @@ async function handle(
     }
     if (path === "bookings" && method === "POST") {
       await requireUser(bookingRoles);
+      const result = await createBooking(
+        actor,
+        await body(),
+        request.headers.get("idempotency-key"),
+      );
       return json(
-        await createBooking(
-          actor,
-          await body(),
-          request.headers.get("idempotency-key"),
-        ),
+        actor.role === "guest"
+          ? { ...result, booking: hideAssignedRoom(result.booking) }
+          : result,
         201,
       );
     }
@@ -516,18 +565,21 @@ async function handle(
         return json({
           bookings: (
             await pool.query(
-              `SELECT b.booking_id,r.room_number,b.check_in::text,b.check_out::text,b.special_request,b.status FROM bookings b JOIN rooms r USING(room_id) WHERE b.status='confirmed' AND ($1::date IS NULL OR b.check_in=$1) ORDER BY b.check_in,r.room_number`,
+              `SELECT b.booking_id,r.room_number,r.floor,b.check_in::text,b.check_out::text,b.special_request,b.status FROM bookings b JOIN rooms r USING(room_id) WHERE b.status='confirmed' AND ($1::date IS NULL OR b.check_in=$1) ORDER BY b.check_in,r.room_number`,
               [arrival],
             )
           ).rows,
         });
+      const { rows: bookings } = await pool.query<StayState>(
+        `SELECT b.*,b.check_in::text,b.check_out::text,g.full_name,g.email,r.room_number,r.floor,r.type_code,t.type_name,(b.check_out-b.check_in)*b.booked_rate AS total FROM bookings b JOIN guests g USING(guest_id) JOIN rooms r USING(room_id) JOIN room_types t USING(type_code) WHERE ($1::text IS NULL OR b.guest_id=$1) AND ($2::date IS NULL OR (b.check_in=$2 AND b.status IN ('pending','confirmed'))) ORDER BY b.check_in DESC,b.created_at DESC`,
+        [actor.role === "guest" ? actor.guest_id : null, arrival],
+      );
+      if (actor.role !== "guest") return json({ bookings });
+      const today = hotelToday();
       return json({
-        bookings: (
-          await pool.query(
-            `SELECT b.*,b.check_in::text,b.check_out::text,g.full_name,g.email,r.room_number,r.type_code,t.type_name,(b.check_out-b.check_in)*b.booked_rate AS total FROM bookings b JOIN guests g USING(guest_id) JOIN rooms r USING(room_id) JOIN room_types t USING(type_code) WHERE ($1::text IS NULL OR b.guest_id=$1) AND ($2::date IS NULL OR (b.check_in=$2 AND b.status IN ('pending','confirmed'))) ORDER BY b.check_in DESC,b.created_at DESC`,
-            [actor.role === "guest" ? actor.guest_id : null, arrival],
-          )
-        ).rows,
+        bookings: bookings.map((booking) =>
+          isCurrentStay(booking, today) ? booking : hideAssignedRoom(booking),
+        ),
       });
     }
     if (/^bookings\/[^/]+$/.test(path) && method === "PATCH") {
@@ -632,7 +684,7 @@ async function handle(
       return json({
         guests: (
           await pool.query(
-            `SELECT g.*,EXISTS(SELECT 1 FROM correction_permissions p WHERE p.guest_id=g.guest_id AND p.expires_at>now()) AS correction_allowed FROM guests g ORDER BY g.full_name`,
+            `SELECT g.guest_id,g.full_name,g.email,g.created_at,g.first_name,g.last_name,EXISTS(SELECT 1 FROM correction_permissions p WHERE p.guest_id=g.guest_id AND p.expires_at>now()) AS correction_allowed FROM guests g ORDER BY g.full_name`,
           )
         ).rows,
       });
@@ -697,13 +749,14 @@ async function handle(
         .object({
           roomNumber: z.string().trim().min(1).max(10),
           typeCode: z.enum(["STD", "DLX", "STE"]),
+          floor: roomFloor.nullish(),
         })
         .parse(await body());
       await transaction(async (db) => {
         const r = (
           await db.query(
-            "INSERT INTO rooms(room_number,type_code) VALUES($1,$2) RETURNING room_id",
-            [data.roomNumber, data.typeCode],
+            "INSERT INTO rooms(room_number,type_code,floor) VALUES($1,$2,$3) RETURNING room_id",
+            [data.roomNumber, data.typeCode, data.floor ?? null],
           )
         ).rows[0];
         await audit(db, actor, "room.create", String(r.room_id));
@@ -714,7 +767,14 @@ async function handle(
       await requireUser(["admin", "manager"]);
       const id = z.coerce.number().int().positive().parse(path.split("/")[1]);
       const data = z
-        .object({ operationalStatus: z.enum(["ready", "maintenance"]) })
+        .object({
+          operationalStatus: z.enum(["ready", "maintenance"]).optional(),
+          floor: roomFloor.nullish(),
+        })
+        .refine(
+          (room) =>
+            room.operationalStatus !== undefined || room.floor !== undefined,
+        )
         .parse(await body());
       await transaction(async (db) => {
         if (
@@ -739,8 +799,14 @@ async function handle(
             "Move or cancel the room bookings before setting maintenance",
           );
         await db.query(
-          "UPDATE rooms SET operational_status=$1 WHERE room_id=$2",
-          [data.operationalStatus, id],
+          `UPDATE rooms SET operational_status=COALESCE($1,operational_status),
+             floor=CASE WHEN $2::boolean THEN $3 ELSE floor END WHERE room_id=$4`,
+          [
+            data.operationalStatus ?? null,
+            data.floor !== undefined,
+            data.floor ?? null,
+            id,
+          ],
         );
         await audit(db, actor, "room.update", String(id));
       });

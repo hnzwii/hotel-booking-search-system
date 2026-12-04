@@ -231,10 +231,12 @@ await test("booking, idempotent replay and exact-duplicate detection", async () 
   const r = await guest.call("bookings", "POST", stay(), key);
   assert.equal(r.status, 201);
   assert.equal(r.data.booking.status, "pending");
+  assert.equal(r.data.booking.room_id, null);
   bookingId = r.data.booking.booking_id;
   const retry = await guest.call("bookings", "POST", stay(), key);
   assert.equal(retry.data.booking.booking_id, bookingId);
   assert.equal(retry.data.existing, true);
+  assert.equal(retry.data.booking.room_id, null);
   assert.equal(
     (await guest.call("bookings", "POST", stay(11), key)).status,
     409,
@@ -736,7 +738,11 @@ await test("admin staff access, role changes and revoked sessions", async () => 
   assert.equal((await admin.call("inventory")).status, 200);
 });
 await test("reception stay lifecycle and housekeeping readiness", async () => {
-  await manager.call("rooms", "POST", { roomNumber: "OPS", typeCode: "STD" });
+  await manager.call("rooms", "POST", {
+    roomNumber: "OPS",
+    typeCode: "STD",
+    floor: 2,
+  });
   const room = (
     await pool.query("SELECT room_id FROM rooms WHERE room_number='OPS'")
   ).rows[0];
@@ -745,6 +751,25 @@ await test("reception stay lifecycle and housekeeping readiness", async () => {
     [guestId, room.room_id, today, date(1)],
   );
   const endpoint = "bookings/BK-OPS";
+  const stranger = new Browser();
+  await stranger.register("Stay Stranger");
+  const readStay = async (browser = guest) => {
+    const response = await browser.call("bookings");
+    assert.equal(response.status, 200);
+    return response.data.bookings.find(
+      (row: { booking_id: string }) => row.booking_id === "BK-OPS",
+    );
+  };
+  const assertRoomHidden = async () => {
+    const { room_id, room_number, floor } = await readStay();
+    assert.deepEqual(
+      { room_id, room_number, floor },
+      { room_id: null, room_number: null, floor: null },
+    );
+  };
+  await assertRoomHidden();
+  assert.equal((await readStay(reception)).room_number, "OPS");
+  assert.equal((await readStay(reception)).floor, 2);
   for (const browser of [guest, housekeeping, steward])
     assert.equal(
       (await browser.call(`${endpoint}/check-in`, "POST")).status,
@@ -795,6 +820,42 @@ await test("reception stay lifecycle and housekeeping readiness", async () => {
     (await reception.call(`${endpoint}/check-in`, "POST")).status,
     200,
   );
+  assert.equal((await readStay()).room_number, "OPS");
+  assert.equal((await readStay()).floor, 2);
+  assert.equal(await readStay(stranger), undefined);
+  assert.equal((await readStay(housekeeping)).floor, 2);
+
+  // Exercise records that isolate each visibility condition.
+  await pool.query(
+    "UPDATE bookings SET cancellation_status='pending' WHERE booking_id='BK-OPS'",
+  );
+  assert.equal((await readStay()).cancellation_status, "pending");
+  assert.equal((await readStay()).room_number, "OPS");
+  await pool.query(
+    "UPDATE bookings SET cancellation_status='approved' WHERE booking_id='BK-OPS'",
+  );
+  await assertRoomHidden();
+  await pool.query(
+    "UPDATE bookings SET cancellation_status=NULL,check_in=$1,check_out=$2 WHERE booking_id='BK-OPS'",
+    [date(-1), today],
+  );
+  await assertRoomHidden();
+  await pool.query(
+    "UPDATE bookings SET check_in=$1,check_out=$2 WHERE booking_id='BK-OPS'",
+    [today, date(1)],
+  );
+
+  assert.equal(
+    (await manager.call(`rooms/${room.room_id}`, "PATCH", { floor: null }))
+      .status,
+    200,
+  );
+  assert.equal((await readStay()).room_number, "OPS");
+  assert.equal((await readStay()).floor, null);
+  assert.equal(
+    (await manager.call(`rooms/${room.room_id}`, "PATCH", { floor: 2 })).status,
+    200,
+  );
   assert.equal(
     (await reception.call(`${endpoint}/check-in`, "POST")).status,
     409,
@@ -823,6 +884,7 @@ await test("reception stay lifecycle and housekeeping readiness", async () => {
         [
           "room_id",
           "room_number",
+          "floor",
           "operational_status",
           "cleaning_status",
           "occupied",
@@ -834,6 +896,10 @@ await test("reception stay lifecycle and housekeeping readiness", async () => {
     (await reception.call(`${endpoint}/check-out`, "POST")).status,
     200,
   );
+  await assertRoomHidden();
+  assert.equal((await readStay()).status, "completed");
+  assert.equal((await readStay(reception)).room_number, "OPS");
+  assert.equal((await readStay(reception)).floor, 2);
   assert.equal(
     (await reception.call(`${endpoint}/check-out`, "POST")).status,
     409,
@@ -853,6 +919,184 @@ await test("reception stay lifecycle and housekeeping readiness", async () => {
   assert.ok(booking.checked_in_at && booking.checked_out_at);
   assert.equal((await guest.call("housekeeping")).status, 403);
 });
+await test("staff room availability uses stored floors and booking availability rules", async () => {
+  const query = `rooms/availability?checkIn=${date(180)}&checkOut=${date(182)}&typeCode=DLX&guests=2`;
+  for (const browser of [guest, housekeeping, steward]) {
+    assert.equal((await browser.call(query)).status, 403);
+  }
+  assert.equal((await reception.call(`${query}&floor=`)).status, 400);
+  for (const [roomNumber, floor] of [
+    ["WEST", 0],
+    ["EAST", 3],
+  ] as const) {
+    assert.equal(
+      (
+        await manager.call("rooms", "POST", {
+          roomNumber,
+          typeCode: "DLX",
+          floor,
+        })
+      ).status,
+      201,
+    );
+  }
+  const all = (await reception.call(query)).data;
+  assert.deepEqual(all.floors, [
+    { floor: 0, available: 1 },
+    { floor: 3, available: 1 },
+    { floor: null, available: 2 },
+  ]);
+  const ground = (await reception.call(`${query}&floor=0`)).data;
+  assert.deepEqual(ground.floors, all.floors);
+  assert.equal(ground.rooms.length, 1);
+  assert.equal(ground.rooms[0].room_number, "WEST");
+  assert.equal(
+    (await reception.call(`${query}&floor=unknown`)).data.rooms.length,
+    2,
+  );
+  assert.deepEqual(
+    (await reception.call(query.replace("guests=2", "guests=4"))).data,
+    { floors: [], rooms: [] },
+  );
+
+  await pool.query(
+    "INSERT INTO bookings(booking_id,guest_id,room_id,check_in,check_out,booked_rate,status) VALUES('BK-FLOOR',$1,$2,$3,$4,25000,'pending')",
+    [guestId, ground.rooms[0].room_id, date(180), date(182)],
+  );
+  assert.deepEqual((await reception.call(`${query}&floor=0`)).data.rooms, []);
+  const adjacent = `rooms/availability?checkIn=${date(182)}&checkOut=${date(184)}&typeCode=DLX&guests=2&floor=0`;
+  assert.equal((await reception.call(adjacent)).data.rooms.length, 1);
+  const east = all.rooms.find(
+    (room: { room_number: string }) => room.room_number === "EAST",
+  );
+  assert.equal(
+    (
+      await manager.call(`rooms/${east.room_id}`, "PATCH", {
+        operationalStatus: "maintenance",
+      })
+    ).status,
+    200,
+  );
+  assert.deepEqual((await reception.call(`${query}&floor=3`)).data.rooms, []);
+});
+await test("guest name parts round-trip without guessing legacy names", async () => {
+  const owner = new Browser();
+  await owner.register("Maria de la Cruz");
+  const readProfile = async () => (await owner.call("profile")).data.profile;
+  const original = await readProfile();
+  assert.equal(original.full_name, "Maria de la Cruz");
+  assert.equal(original.first_name, null);
+  assert.equal(original.last_name, null);
+
+  for (const invalid of [
+    { firstName: "", lastName: "de la Cruz" },
+    { firstName: "Maria Jose", lastName: " ".repeat(2) },
+    { firstName: "a".repeat(50), lastName: "b".repeat(50) },
+  ]) {
+    assert.equal((await owner.call("profile", "PATCH", invalid)).status, 400);
+  }
+  assert.deepEqual(await readProfile(), original);
+
+  assert.equal(
+    (
+      await owner.call("profile", "PATCH", {
+        firstName: "  Maria Jose  ",
+        lastName: " de la Cruz ",
+      })
+    ).status,
+    200,
+  );
+  const updated = await readProfile();
+  assert.equal(updated.first_name, "Maria Jose");
+  assert.equal(updated.last_name, "de la Cruz");
+  assert.equal(updated.full_name, "Maria Jose de la Cruz");
+
+  const created = await owner.call("bookings", "POST", stay(145), randomUUID());
+  assert.equal(created.status, 201);
+  const bookings = (await owner.call("bookings")).data.bookings;
+  assert.equal(bookings[0].full_name, updated.full_name);
+
+  const correctGuest = (fullName: string) =>
+    manager.call(`guests/${updated.guest_id}`, "PATCH", {
+      fullName,
+      email: updated.email,
+    });
+  assert.equal((await correctGuest(updated.full_name)).status, 200);
+  assert.equal((await readProfile()).first_name, updated.first_name);
+  assert.equal((await correctGuest("Maria J de la Cruz")).status, 200);
+  const corrected = await readProfile();
+  assert.equal(corrected.full_name, "Maria J de la Cruz");
+  assert.equal(corrected.first_name, null);
+  assert.equal(corrected.last_name, null);
+});
+
+await test("optional guest country and phone can be saved and cleared", async () => {
+  const owner = new Browser();
+  await owner.register("Legacy Contact Guest");
+  const profile = async () => (await owner.call("profile")).data.profile;
+  const patch = (details: unknown) => owner.call("profile", "PATCH", details);
+  const original = await profile();
+  assert.equal(original.country, null);
+  assert.equal(original.phone, null);
+
+  const phone = "+7 (701) 123-45-67";
+  assert.equal(
+    (await patch({ country: "  Kazakhstan  ", phone: ` ${phone} ` })).status,
+    200,
+  );
+  const saved = await profile();
+  assert.equal(saved.country, "Kazakhstan");
+  assert.equal(saved.phone, phone);
+  assert.equal(saved.full_name, original.full_name);
+  assert.equal(saved.first_name, null);
+
+  for (const invalid of [
+    "+701",
+    "+7 (701 123-45-67",
+    "+7 701 CALL",
+    "87011234567",
+    "+1234567890123456",
+  ]) {
+    assert.equal(
+      (await patch({ phone: invalid, country: "Other country" })).status,
+      400,
+    );
+  }
+  assert.deepEqual(await profile(), saved);
+
+  assert.equal((await patch({ country: "France" })).status, 200);
+  assert.equal((await profile()).phone, phone);
+  const staffGuest = (await manager.call("guests")).data.guests.find(
+    (entry: { guest_id: string }) => entry.guest_id === saved.guest_id,
+  );
+  assert.ok(staffGuest);
+  assert.equal(Object.hasOwn(staffGuest, "country"), false);
+  assert.equal(Object.hasOwn(staffGuest, "phone"), false);
+
+  assert.equal((await patch({ country: "", phone: "  " })).status, 200);
+  const cleared = await profile();
+  assert.equal(cleared.country, null);
+  assert.equal(cleared.phone, null);
+
+  assert.equal(
+    (
+      await patch({
+        firstName: "Contact",
+        lastName: "Guest",
+        country: null,
+        phone: "",
+      })
+    ).status,
+    200,
+  );
+  const renamed = await profile();
+  assert.equal(renamed.first_name, "Contact");
+  assert.equal(renamed.last_name, "Guest");
+  assert.equal(renamed.full_name, "Contact Guest");
+  assert.equal(renamed.country, null);
+  assert.equal(renamed.phone, null);
+});
+
 await test("profile and forgotten-password email links", async () => {
   const browser = new Browser();
   const email = "password-test@example.test";
@@ -981,6 +1225,14 @@ await test("reception reviews guest cancellation requests and only approval rele
       ).length,
       1,
     );
+    const pending = (await owner.call("bookings")).data.bookings.find(
+      (b: { booking_id: string }) => b.booking_id === id,
+    );
+    assert.equal(pending.cancellation_status, "pending");
+    assert.equal(
+      pending.status,
+      decision === "approved" ? "pending" : "confirmed",
+    );
     assert.equal(await available(), before - 1);
     assert.equal(
       (await desk.call(endpoint, "PATCH", { decision })).status,
@@ -1007,6 +1259,8 @@ await test("reception reviews guest cancellation requests and only approval rele
       (b: { booking_id: string }) => b.booking_id === id,
     );
     assert.equal(mine.cancellation_status, decision);
+    assert.equal(mine.room_number, null);
+    assert.equal(mine.floor, null);
     assert.equal(
       mine.status,
       decision === "approved" ? "cancelled" : "confirmed",
