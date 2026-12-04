@@ -44,7 +44,9 @@ export function GuestProfile({
   const [profile, setProfile] = useState<Profile | null>(null);
   const [details, setDetails] = useState(() => profileDetails(null));
   const [bookings, setBookings] = useState<Booking[] | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [profileLoading, setProfileLoading] = useState(true);
+  const [bookingsLoading, setBookingsLoading] = useState(true);
+  const [bookingsError, setBookingsError] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState("");
@@ -86,28 +88,31 @@ export function GuestProfile({
       fetchingBookings = true;
       try {
         const data = await api<{ bookings: Booking[] }>("bookings");
-        if (active) setBookings(data.bookings);
+        if (active) {
+          setBookings(data.bookings);
+          setBookingsError(false);
+        }
       } catch {
-        if (active) setBookings(null);
+        if (active) setBookingsError(true);
       } finally {
         fetchingBookings = false;
+        if (active) setBookingsLoading(false);
       }
     }
-    async function load() {
-      const [profileResult] = await Promise.allSettled([
-        api<{ profile: Profile | null }>("profile"),
-        loadBookings(),
-      ]);
-      if (!active) return;
-      if (profileResult.status === "fulfilled") {
-        setProfile(profileResult.value.profile);
-        setDetails(profileDetails(profileResult.value.profile));
-      } else {
-        setError("Could not load your guest details.");
+    async function loadProfile() {
+      try {
+        const result = await api<{ profile: Profile | null }>("profile");
+        if (!active) return;
+        setProfile(result.profile);
+        setDetails(profileDetails(result.profile));
+      } catch {
+        if (active) setError("Could not load your guest details.");
+      } finally {
+        if (active) setProfileLoading(false);
       }
-      setLoading(false);
     }
-    void load();
+    void loadProfile();
+    void loadBookings();
     function refreshBookings() {
       if (!document.hidden) void loadBookings();
     }
@@ -203,7 +208,7 @@ export function GuestProfile({
             </div>
           )}
         </dl>
-        {loading ? (
+        {profileLoading ? (
           <p role="status" className="muted">
             {t("Loading profile…")}
           </p>
@@ -272,56 +277,80 @@ export function GuestProfile({
         </div>
       </form>
       <div className="profile-stays">
-        {currentStays.map((booking) => (
-          <section className="panel" key={booking.booking_id}>
-            <h2>{t("Current stay")}</h2>
-            <dl className="profile-details stay-details">
-              <div>
-                <dt>{t("Booking status")}</dt>
-                <dd>
-                  <span className="badge confirmed">{t("Checked in")}</span>
-                </dd>
-              </div>
-              <div>
-                <dt>{t("Room type")}</dt>
-                <dd>{booking.type_name}</dd>
-              </div>
-              <div>
-                <dt>{t("Check-in")}</dt>
-                <dd>
-                  <time dateTime={booking.check_in}>
-                    {dateLabel(booking.check_in, locale, true)}
-                  </time>
-                </dd>
-              </div>
-              <div>
-                <dt>{t("Check-out")}</dt>
-                <dd>
-                  <time dateTime={booking.check_out}>
-                    {dateLabel(booking.check_out, locale, true)}
-                  </time>
-                </dd>
-              </div>
-              <div>
-                <dt>{t("Room number")}</dt>
-                <dd>{booking.room_number}</dd>
-              </div>
-              <div>
-                <dt>{t("Floor")}</dt>
-                <dd>{booking.floor ?? t("Not available")}</dd>
-              </div>
-              {booking.cancellation_status && (
+        {bookingsError && bookings !== null && (
+          <p role="status" className="notice error">
+            {t(
+              "Could not refresh your bookings. Showing the last loaded data.",
+            )}
+          </p>
+        )}
+        {currentStays.length > 0 ? (
+          currentStays.map((booking) => (
+            <section className="panel" key={booking.booking_id}>
+              <h2>{t("Current stay")}</h2>
+              <dl className="profile-details stay-details">
                 <div>
-                  <dt>{t("Cancellation request")}</dt>
-                  <dd>{t(cancellationRequestLabel(booking))}</dd>
+                  <dt>{t("Booking status")}</dt>
+                  <dd>
+                    <span className="badge confirmed">{t("Checked in")}</span>
+                  </dd>
                 </div>
-              )}
-            </dl>
+                <div>
+                  <dt>{t("Room type")}</dt>
+                  <dd>{booking.type_name}</dd>
+                </div>
+                <div>
+                  <dt>{t("Check-in")}</dt>
+                  <dd>
+                    <time dateTime={booking.check_in}>
+                      {dateLabel(booking.check_in, locale, true)}
+                    </time>
+                  </dd>
+                </div>
+                <div>
+                  <dt>{t("Check-out")}</dt>
+                  <dd>
+                    <time dateTime={booking.check_out}>
+                      {dateLabel(booking.check_out, locale, true)}
+                    </time>
+                  </dd>
+                </div>
+                <div>
+                  <dt>{t("Room number")}</dt>
+                  <dd>{booking.room_number}</dd>
+                </div>
+                <div>
+                  <dt>{t("Floor")}</dt>
+                  <dd>{booking.floor ?? t("Not available")}</dd>
+                </div>
+                {booking.cancellation_status && (
+                  <div>
+                    <dt>{t("Cancellation request")}</dt>
+                    <dd>{t(cancellationRequestLabel(booking))}</dd>
+                  </div>
+                )}
+              </dl>
+            </section>
+          ))
+        ) : (
+          <section className="panel">
+            <h2>{t("Current stay")}</h2>
+            {bookingsLoading ? (
+              <p role="status" className="muted">
+                {t("Loading your bookings…")}
+              </p>
+            ) : bookings === null ? (
+              <p role="alert" className="muted">
+                {t("Could not load your bookings.")}
+              </p>
+            ) : (
+              <p className="muted">{t("No current stays.")}</p>
+            )}
           </section>
-        ))}
+        )}
         <section className="panel">
           <h2>{t("Upcoming stay")}</h2>
-          {loading ? (
+          {bookingsLoading ? (
             <p className="muted">{t("Loading your bookings…")}</p>
           ) : bookings === null ? (
             <p className="muted">{t("Could not load your bookings.")}</p>
@@ -395,7 +424,7 @@ export function GuestProfile({
         aria-labelledby="booking-history"
       >
         <h2 id="booking-history">{t("Booking history")}</h2>
-        {loading ? (
+        {bookingsLoading ? (
           <p role="status" className="muted">
             {t("Loading booking history…")}
           </p>

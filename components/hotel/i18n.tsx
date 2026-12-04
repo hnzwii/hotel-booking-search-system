@@ -209,8 +209,11 @@ const translations: Record<Exclude<Language, "en">, Record<string, string>> = {
     "Save name": "Сохранить имя",
     "Upcoming stay": "Предстоящее проживание",
     "Could not load your bookings.": "Не удалось загрузить бронирования.",
+    "Could not refresh your bookings. Showing the last loaded data.":
+      "Не удалось обновить бронирования. Показаны последние загруженные данные.",
     "View my bookings": "Мои бронирования",
     "No upcoming stays.": "Нет предстоящих проживаний.",
+    "No current stays.": "Сейчас нет активных проживаний.",
     "Cancellation approved. Booking cancelled.":
       "Отмена одобрена. Бронирование отменено.",
     "Request declined. Booking retained.":
@@ -653,8 +656,11 @@ const translations: Record<Exclude<Language, "en">, Record<string, string>> = {
     "Save name": "Атын сақтау",
     "Upcoming stay": "Алдағы тұру",
     "Could not load your bookings.": "Брондауларды жүктеу мүмкін болмады.",
+    "Could not refresh your bookings. Showing the last loaded data.":
+      "Брондауларды жаңарту мүмкін болмады. Соңғы жүктелген деректер көрсетілді.",
     "View my bookings": "Брондауларымды көру",
     "No upcoming stays.": "Алдағы тұрулар жоқ.",
+    "No current stays.": "Қазір белсенді тұрулар жоқ.",
     "Cancellation approved. Booking cancelled.":
       "Бас тарту мақұлданды. Брондау тоқтатылды.",
     "Request declined. Booking retained.":
