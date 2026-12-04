@@ -1,0 +1,151 @@
+<mxfile host="Electron" agent="ChatGPT">
+  <diagram name="HotelTrivago Use Case" id="hotel-usecase">
+    <mxGraphModel dx="1717" dy="1043" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1600" pageHeight="1100" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="system" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#333333;strokeWidth=2;verticalAlign=top;align=center;fontStyle=1;fontSize=20;spacingTop=12;" value="Hotel Management System" vertex="1">
+          <mxGeometry height="1015" width="1180" x="220" y="35" as="geometry" />
+        </mxCell>
+        <mxCell id="manager" parent="1" style="shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;html=1;outlineConnect=0;fontSize=15;" value="Manager" vertex="1">
+          <mxGeometry height="100" width="60" x="65" y="270" as="geometry" />
+        </mxCell>
+        <mxCell id="housekeeping" parent="1" style="shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;html=1;outlineConnect=0;fontSize=15;" value="Housekeeping" vertex="1">
+          <mxGeometry height="100" width="60" x="65" y="740" as="geometry" />
+        </mxCell>
+        <mxCell id="reception" parent="1" style="shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;html=1;outlineConnect=0;fontSize=15;" value="Reception" vertex="1">
+          <mxGeometry height="100" width="60" x="1510" y="270" as="geometry" />
+        </mxCell>
+        <mxCell id="guest" parent="1" style="shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;html=1;outlineConnect=0;fontSize=15;" value="Guest" vertex="1">
+          <mxGeometry height="100" width="60" x="1510" y="740" as="geometry" />
+        </mxCell>
+        <mxCell id="UC1" parent="1" style="ellipse;whiteSpace=wrap;html=1;fontSize=17;fillColor=#bac8d3;strokeColor=#23445d;fontColor=#000000;" value="Register Account" vertex="1">
+          <mxGeometry height="65" width="250" x="300" y="100" as="geometry" />
+        </mxCell>
+        <mxCell id="UC2" parent="1" style="ellipse;whiteSpace=wrap;html=1;fontSize=17;fillColor=#bac8d3;strokeColor=#23445d;fontColor=#000000;" value="Login" vertex="1">
+          <mxGeometry height="65" width="250" x="300" y="220" as="geometry" />
+        </mxCell>
+        <mxCell id="UC3" parent="1" style="ellipse;whiteSpace=wrap;html=1;fontSize=17;fillColor=#bac8d3;strokeColor=#23445d;fontColor=#000000;" value="Search Rooms" vertex="1">
+          <mxGeometry height="65" width="250" x="300" y="340" as="geometry" />
+        </mxCell>
+        <mxCell id="UC4" parent="1" style="ellipse;whiteSpace=wrap;html=1;fontSize=17;fillColor=#bac8d3;strokeColor=#23445d;fontColor=#000000;" value="View Room Details" vertex="1">
+          <mxGeometry height="65" width="250" x="300" y="460" as="geometry" />
+        </mxCell>
+        <mxCell id="UC5" parent="1" style="ellipse;whiteSpace=wrap;html=1;fontSize=17;fillColor=#bac8d3;strokeColor=#23445d;fontColor=#000000;" value="Make Reservation" vertex="1">
+          <mxGeometry height="65" width="250" x="300" y="580" as="geometry" />
+        </mxCell>
+        <mxCell id="UC6" parent="1" style="ellipse;whiteSpace=wrap;html=1;fontSize=17;fillColor=#bac8d3;strokeColor=#23445d;fontColor=#000000;" value="Cancel Reservation" vertex="1">
+          <mxGeometry height="65" width="250" x="300" y="700" as="geometry" />
+        </mxCell>
+        <mxCell id="UC7" parent="1" style="ellipse;whiteSpace=wrap;html=1;fontSize=17;fillColor=#bac8d3;strokeColor=#23445d;fontColor=#000000;" value="View My Bookings" vertex="1">
+          <mxGeometry height="65" width="250" x="300" y="820" as="geometry" />
+        </mxCell>
+        <mxCell id="UC8" parent="1" style="ellipse;whiteSpace=wrap;html=1;fontSize=17;fillColor=#bac8d3;strokeColor=#23445d;fontColor=#000000;" value="View Arrivals" vertex="1">
+          <mxGeometry height="65" width="250" x="685" y="220" as="geometry" />
+        </mxCell>
+        <mxCell id="UC9" parent="1" style="ellipse;whiteSpace=wrap;html=1;fontSize=17;fillColor=#bac8d3;strokeColor=#23445d;fontColor=#000000;" value="Manage Reservations" vertex="1">
+          <mxGeometry height="65" width="250" x="685" y="340" as="geometry" />
+        </mxCell>
+        <mxCell id="UC10" parent="1" style="ellipse;whiteSpace=wrap;html=1;fontSize=17;fillColor=#bac8d3;strokeColor=#23445d;fontColor=#000000;" value="Check-in Guest" vertex="1">
+          <mxGeometry height="65" width="250" x="685" y="460" as="geometry" />
+        </mxCell>
+        <mxCell id="UC11" parent="1" style="ellipse;whiteSpace=wrap;html=1;fontSize=17;fillColor=#bac8d3;strokeColor=#23445d;fontColor=#000000;" value="Check-out Guest" vertex="1">
+          <mxGeometry height="65" width="250" x="685" y="580" as="geometry" />
+        </mxCell>
+        <mxCell id="UC12" parent="1" style="ellipse;whiteSpace=wrap;html=1;fontSize=17;fillColor=#bac8d3;strokeColor=#23445d;fontColor=#000000;" value="Update Guest Information" vertex="1">
+          <mxGeometry height="65" width="250" x="685" y="700" as="geometry" />
+        </mxCell>
+        <mxCell id="UC13" parent="1" style="ellipse;whiteSpace=wrap;html=1;fontSize=17;fillColor=#bac8d3;strokeColor=#23445d;fontColor=#000000;" value="View Dashboard" vertex="1">
+          <mxGeometry height="65" width="250" x="1050" y="100" as="geometry" />
+        </mxCell>
+        <mxCell id="UC14" parent="1" style="ellipse;whiteSpace=wrap;html=1;fontSize=17;fillColor=#bac8d3;strokeColor=#23445d;fontColor=#000000;" value="Manage Rooms" vertex="1">
+          <mxGeometry height="65" width="250" x="1050" y="220" as="geometry" />
+        </mxCell>
+        <mxCell id="UC15" parent="1" style="ellipse;whiteSpace=wrap;html=1;fontSize=17;fillColor=#bac8d3;strokeColor=#23445d;fontColor=#000000;" value="View Reports" vertex="1">
+          <mxGeometry height="65" width="250" x="1050" y="340" as="geometry" />
+        </mxCell>
+        <mxCell id="UC16" parent="1" style="ellipse;whiteSpace=wrap;html=1;fontSize=17;fillColor=#bac8d3;strokeColor=#23445d;fontColor=#000000;" value="View Hotel Statistics" vertex="1">
+          <mxGeometry height="65" width="250" x="1050" y="460" as="geometry" />
+        </mxCell>
+        <mxCell id="UC17" parent="1" style="ellipse;whiteSpace=wrap;html=1;fontSize=17;fillColor=#bac8d3;strokeColor=#23445d;fontColor=#000000;" value="View Cleaning Tasks" vertex="1">
+          <mxGeometry height="65" width="250" x="1050" y="610" as="geometry" />
+        </mxCell>
+        <mxCell id="UC18" parent="1" style="ellipse;whiteSpace=wrap;html=1;fontSize=17;fillColor=#bac8d3;strokeColor=#23445d;fontColor=#000000;" value="Update Room Status" vertex="1">
+          <mxGeometry height="65" width="250" x="1050" y="730" as="geometry" />
+        </mxCell>
+        <mxCell id="UC19" parent="1" style="ellipse;whiteSpace=wrap;html=1;fontSize=17;fillColor=#bac8d3;strokeColor=#23445d;fontColor=#000000;" value="Complete Cleaning Task" vertex="1">
+          <mxGeometry height="65" width="250" x="1050" y="850" as="geometry" />
+        </mxCell>
+        <mxCell id="e1" edge="1" parent="1" source="guest" style="endArrow=none;startArrow=none;html=1;rounded=0;strokeColor=#0072B2;strokeWidth=2.4;" target="UC1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e2" edge="1" parent="1" source="guest" style="endArrow=none;startArrow=none;html=1;rounded=0;strokeColor=#0072B2;strokeWidth=2.4;" target="UC2">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e3" edge="1" parent="1" source="guest" style="endArrow=none;startArrow=none;html=1;rounded=0;strokeColor=#0072B2;strokeWidth=2.4;" target="UC3">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e4" edge="1" parent="1" source="guest" style="endArrow=none;startArrow=none;html=1;rounded=0;strokeColor=#0072B2;strokeWidth=2.4;" target="UC4">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e5" edge="1" parent="1" source="guest" style="endArrow=none;startArrow=none;html=1;rounded=0;strokeColor=#0072B2;strokeWidth=2.4;" target="UC5">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e6" edge="1" parent="1" source="guest" style="endArrow=none;startArrow=none;html=1;rounded=0;strokeColor=#0072B2;strokeWidth=2.4;" target="UC6">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e7" edge="1" parent="1" source="guest" style="endArrow=none;startArrow=none;html=1;rounded=0;strokeColor=#0072B2;strokeWidth=2.4;" target="UC7">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e8" edge="1" parent="1" source="reception" style="endArrow=none;startArrow=none;html=1;rounded=0;strokeColor=#D55E00;strokeWidth=2.4;" target="UC2">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e9" edge="1" parent="1" source="reception" style="endArrow=none;startArrow=none;html=1;rounded=0;strokeColor=#D55E00;strokeWidth=2.4;" target="UC8">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e10" edge="1" parent="1" source="reception" style="endArrow=none;startArrow=none;html=1;rounded=0;strokeColor=#D55E00;strokeWidth=2.4;" target="UC9">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e11" edge="1" parent="1" source="reception" style="endArrow=none;startArrow=none;html=1;rounded=0;strokeColor=#D55E00;strokeWidth=2.4;" target="UC10">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e12" edge="1" parent="1" source="reception" style="endArrow=none;startArrow=none;html=1;rounded=0;strokeColor=#D55E00;strokeWidth=2.4;" target="UC11">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e13" edge="1" parent="1" source="reception" style="endArrow=none;startArrow=none;html=1;rounded=0;strokeColor=#D55E00;strokeWidth=2.4;" target="UC12">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e14" edge="1" parent="1" source="manager" style="endArrow=none;startArrow=none;html=1;rounded=0;strokeColor=#009E73;strokeWidth=2.4;" target="UC2">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e15" edge="1" parent="1" source="manager" style="endArrow=none;startArrow=none;html=1;rounded=0;strokeColor=#009E73;strokeWidth=2.4;" target="UC13">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e16" edge="1" parent="1" source="manager" style="endArrow=none;startArrow=none;html=1;rounded=0;strokeColor=#009E73;strokeWidth=2.4;" target="UC14">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e17" edge="1" parent="1" source="manager" style="endArrow=none;startArrow=none;html=1;rounded=0;strokeColor=#009E73;strokeWidth=2.4;" target="UC15">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e18" edge="1" parent="1" source="manager" style="endArrow=none;startArrow=none;html=1;rounded=0;strokeColor=#009E73;strokeWidth=2.4;" target="UC16">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e19" edge="1" parent="1" source="manager" style="endArrow=none;startArrow=none;html=1;rounded=0;strokeColor=#009E73;strokeWidth=2.4;" target="UC9">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e20" edge="1" parent="1" source="housekeeping" style="endArrow=none;startArrow=none;html=1;rounded=0;strokeColor=#CC79A7;strokeWidth=2.4;" target="UC2">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e21" edge="1" parent="1" source="housekeeping" style="endArrow=none;startArrow=none;html=1;rounded=0;strokeColor=#CC79A7;strokeWidth=2.4;" target="UC17">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e22" edge="1" parent="1" source="housekeeping" style="endArrow=none;startArrow=none;html=1;rounded=0;strokeColor=#CC79A7;strokeWidth=2.4;" target="UC18">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e23" edge="1" parent="1" source="housekeeping" style="endArrow=none;startArrow=none;html=1;rounded=0;strokeColor=#CC79A7;strokeWidth=2.4;" target="UC19">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

@@ -1,0 +1,49 @@
+<mxfile host="Electron" agent="Copilot">
+  <diagram name="HotelTrivago ER Diagram" id="hotel-erd">
+    <mxGraphModel dx="2791" dy="1358" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1600" pageHeight="1320" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="system" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#333333;strokeWidth=2;verticalAlign=top;align=center;fontStyle=1;fontSize=20;spacingTop=12;" value="Hotel Booking System - ER Diagram" vertex="1">
+          <mxGeometry height="1240" width="1450" x="75" y="35" as="geometry" />
+        </mxCell>
+        <mxCell id="guests" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#bac8d3;strokeColor=#23445d;strokeWidth=2;fontColor=#000000;fontSize=16;align=left;verticalAlign=top;spacingLeft=14;spacingTop=12;" value="&lt;b&gt;GUESTS&lt;/b&gt;&lt;br&gt;PK guest_id: varchar(12)&lt;br&gt;full_name: varchar(100)&lt;br&gt;first_name, last_name&lt;br&gt;email: varchar(254)&lt;br&gt;country, phone" vertex="1">
+          <mxGeometry height="220" width="390" x="125" y="170" as="geometry" />
+        </mxCell>
+        <mxCell id="accounts" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#bac8d3;strokeColor=#23445d;strokeWidth=2;fontColor=#000000;fontSize=16;align=left;verticalAlign=top;spacingLeft=14;spacingTop=12;" value="&lt;b&gt;ACCOUNTS&lt;/b&gt;&lt;br&gt;PK account_id: uuid&lt;br&gt;FK guest_id: varchar(12), UNIQUE, nullable&lt;br&gt;email: varchar(254), UNIQUE&lt;br&gt;role, is_active" vertex="1">
+          <mxGeometry height="220" width="390" x="605" y="170" as="geometry" />
+        </mxCell>
+        <mxCell id="room_types" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#bac8d3;strokeColor=#23445d;strokeWidth=2;fontColor=#000000;fontSize=16;align=left;verticalAlign=top;spacingLeft=14;spacingTop=12;" value="&lt;b&gt;ROOM_TYPES&lt;/b&gt;&lt;br&gt;PK type_code: varchar(3)&lt;br&gt;type_name: varchar(40)&lt;br&gt;capacity: integer&lt;br&gt;base_rate: numeric(10,2)&lt;br&gt;is_active: boolean" vertex="1">
+          <mxGeometry height="220" width="390" x="1085" y="170" as="geometry" />
+        </mxCell>
+        <mxCell id="bookings" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#bac8d3;strokeColor=#23445d;strokeWidth=2;fontColor=#000000;fontSize=16;align=left;verticalAlign=top;spacingLeft=14;spacingTop=12;" value="&lt;b&gt;BOOKINGS&lt;/b&gt;&lt;br&gt;PK booking_id: varchar(12)&lt;br&gt;FK guest_id: varchar(12)&lt;br&gt;FK room_id: integer&lt;br&gt;check_in, check_out: date&lt;br&gt;status, cancellation_status&lt;br&gt;booked_rate: numeric(10,2)" vertex="1">
+          <mxGeometry height="270" width="390" x="125" y="560" as="geometry" />
+        </mxCell>
+        <mxCell id="rooms" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#bac8d3;strokeColor=#23445d;strokeWidth=2;fontColor=#000000;fontSize=16;align=left;verticalAlign=top;spacingLeft=14;spacingTop=12;" value="&lt;b&gt;ROOMS&lt;/b&gt;&lt;br&gt;PK room_id: integer&lt;br&gt;FK type_code: varchar(3)&lt;br&gt;room_number: varchar(10), UNIQUE&lt;br&gt;floor: integer, nullable&lt;br&gt;operational_status&lt;br&gt;cleaning_status" vertex="1">
+          <mxGeometry height="250" width="390" x="1085" y="560" as="geometry" />
+        </mxCell>
+        <mxCell id="payments" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#bac8d3;strokeColor=#23445d;strokeWidth=2;fontColor=#000000;fontSize=16;align=left;verticalAlign=top;spacingLeft=14;spacingTop=12;" value="&lt;b&gt;PAYMENTS&lt;/b&gt;&lt;br&gt;PK payment_id: uuid&lt;br&gt;FK booking_id: varchar(12)&lt;br&gt;amount: numeric(12,2)&lt;br&gt;method: kaspi_qr | card&lt;br&gt;status, created_at, updated_at" vertex="1">
+          <mxGeometry height="220" width="390" x="125" y="960" as="geometry" />
+        </mxCell>
+        <mxCell id="rel_guest_account" edge="1" parent="1" source="guests" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#0072B2;strokeWidth=2.4;startArrow=ERzeroToOne;endArrow=ERzeroToOne;startFill=0;endFill=0;fontSize=15;labelBackgroundColor=#ffffff;" target="accounts" value="0..1 : 0..1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="rel_guest_booking" edge="1" parent="1" source="guests" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#0072B2;strokeWidth=2.4;startArrow=ERone;endArrow=ERzeroToMany;startFill=0;endFill=0;fontSize=15;labelBackgroundColor=#ffffff;" target="bookings" value="1 : 0..N">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="rel_type_room" edge="1" parent="1" source="room_types" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#009E73;strokeWidth=2.4;startArrow=ERone;endArrow=ERzeroToMany;startFill=0;endFill=0;fontSize=15;labelBackgroundColor=#ffffff;" target="rooms" value="1 : 0..N">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="rel_room_booking" edge="1" parent="1" source="rooms" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#CC79A7;strokeWidth=2.4;startArrow=ERone;endArrow=ERzeroToMany;startFill=0;endFill=0;fontSize=15;labelBackgroundColor=#ffffff;" target="bookings" value="1 : 0..N over time">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="rel_booking_payment" edge="1" parent="1" source="bookings" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#D55E00;strokeWidth=2.4;startArrow=ERone;endArrow=ERzeroToMany;startFill=0;endFill=0;fontSize=15;labelBackgroundColor=#ffffff;" target="payments" value="1 : 0..N">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="legend" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontColor=#000000;fontSize=15;align=left;verticalAlign=middle;spacingLeft=14;" value="PK = Primary Key; FK = Foreign Key. Accounts may belong to a guest or to staff. Payment history may contain multiple attempts for one booking." vertex="1">
+          <mxGeometry height="100" width="870" x="605" y="1020" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
