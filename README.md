@@ -1,6 +1,6 @@
 # Hotel Booking System
 
-A local BIS Task 9 project for one hotel. Built with Next.js, TypeScript and PostgreSQL. The UI is in English, prices are in KZT, and hotel dates use the `Asia/Almaty` time zone.
+A local BIS Task 9 project for one hotel. Built with Next.js, TypeScript and PostgreSQL. The interface supports English, Russian, and Kazakh with an in-page language switcher that remembers your choice. Prices are in KZT, and hotel dates use the `Asia/Almaty` time zone.
 
 ## Run locally without Docker
 
@@ -60,7 +60,7 @@ All demo accounts initially use `DEMO_PASSWORD` from `.env`. The example passwor
 | `guest@hotel.local`        | Guest        | Search, create a booking, own bookings and profile name                                                          |
 | `reception@hotel.local`    | Reception    | Guest contacts, bookings, arrivals, new bookings, check-in/check-out, view inventory and cleaning                                                 |
 | `housekeeping@hotel.local` | Housekeeping | Room cleaning workflow, occupancy, confirmed booking dates and requests; no guest names, emails or prices                                     |
-| `manager@hotel.local`      | Manager      | Edit/cancel/complete bookings, move within the same room type, manage inventory and rates, authorize corrections |
+| `manager@hotel.local`      | Manager       | Edit/cancel/complete bookings, move within the same room type, manage inventory and rates, authorize corrections |
 | `steward@hotel.local`      | Data steward | Duplicate-contact checks, audit log, authorized contact corrections                                              |
 
 Public registration creates guest accounts only. A manager can authorize a data steward to correct a specific guest for 24 hours. In this academic implementation, the manager acts as the authorized representative of the data owner.

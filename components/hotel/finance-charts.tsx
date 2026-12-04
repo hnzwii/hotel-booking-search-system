@@ -1,4 +1,5 @@
 import { dateLabel, money, statuses } from "./types";
+import { useI18n } from "./i18n";
 
 type RevenuePoint = {
   bucket: string;
@@ -31,6 +32,7 @@ function RevenueChart({
   granularity: "day" | "week";
   forecast: RevenueForecast;
 }) {
+  const { locale, t } = useI18n();
   const width = 760;
   const height = 220;
   const left = 96;
@@ -72,16 +74,17 @@ function RevenueChart({
   return (
     <figure className="panel finance-chart">
       <figcaption>
-        <h2>Paid receipts and forecast</h2>
+        <h2>{t("Paid receipts and forecast")}</h2>
         <p className="muted">
-          Payment status: paid; grouped by {granularity} using payment date.
+          {t("Payment status: paid; grouped by")} {t(granularity)}{" "}
+          {t("using payment date.")}
         </p>
       </figcaption>
       <div className="finance-chart-scroll">
         <svg
           viewBox={`0 0 ${width} ${height}`}
           role="img"
-          aria-label={`Paid receipts by ${granularity}`}
+          aria-label={`${t("Paid receipts by")} ${t(granularity)}`}
         >
           {[0, 0.5, 1].map((fraction) => {
             const y = top + fraction * (height - top - bottom);
@@ -100,7 +103,7 @@ function RevenueChart({
                   textAnchor="end"
                   className="finance-chart-label"
                 >
-                  {new Intl.NumberFormat("en-GB", {
+                  {new Intl.NumberFormat(locale, {
                     notation: "compact",
                     maximumFractionDigits: 1,
                   }).format(max * (1 - fraction))}
@@ -121,7 +124,8 @@ function RevenueChart({
           {points.map((point) => (
             <g key={point.bucket}>
               <title>
-                {dateLabel(point.bucket)}: {money(point.paid_amount)}
+                {dateLabel(point.bucket, locale)}
+                {t(":")} {money(point.paid_amount, locale)}
               </title>
               <circle
                 cx={point.x}
@@ -136,7 +140,7 @@ function RevenueChart({
                   textAnchor="middle"
                   className="finance-chart-label"
                 >
-                  {dateLabel(point.bucket)}
+                  {dateLabel(point.bucket, locale)}
                 </text>
               )}
             </g>
@@ -144,7 +148,8 @@ function RevenueChart({
           {hasForecast && (
             <g>
               <title>
-                Forecast for {dateLabel(forecastBucket)}: {money(forecastValue)}
+                {t("Forecast for")} {dateLabel(forecastBucket, locale)}
+                {t(":")} {money(forecastValue, locale)}
               </title>
               <circle
                 cx={forecastX}
@@ -158,7 +163,7 @@ function RevenueChart({
                 textAnchor="middle"
                 className="finance-chart-label"
               >
-                {dateLabel(forecastBucket)}
+                {dateLabel(forecastBucket, locale)}
               </text>
             </g>
           )}
@@ -167,26 +172,31 @@ function RevenueChart({
       <div className="finance-chart-legend">
         <span>
           <i className="finance-legend-actual" />
-          Actual receipts
+          {t("Actual receipts")}
         </span>
         {hasForecast && (
           <span>
             <i className="finance-legend-forecast" />
-            Forecast
+            {t("Forecast")}
           </span>
         )}
       </div>
       {hasForecast ? (
         <p className="muted finance-forecast-note">
-          Forecast for {granularity} period starting {dateLabel(forecastBucket)}
-          : {money(forecastValue)}. Calculated as the arithmetic mean of the
-          last {forecast.samplePeriods} {granularity} buckets in this range; at
-          least 3 buckets with paid transactions are required.
+          {t("Forecast for")} {t(granularity)} {t("period starting")}{" "}
+          {dateLabel(forecastBucket, locale)}
+          {t(":")} {money(forecastValue, locale)}
+          {t(". Calculated as the arithmetic mean of the last")}{" "}
+          {forecast.samplePeriods} {granularity}{" "}
+          {t(
+            "buckets in this range; at least 3 buckets with paid transactions are required.",
+          )}
         </p>
       ) : (
         <p className="finance-forecast-message" role="status">
-          Forecast unavailable: at least 3 periods with paid transactions in the
-          selected range are needed.
+          {t(
+            "Forecast unavailable: at least 3 periods with paid transactions in the selected range are needed.",
+          )}
         </p>
       )}
     </figure>
@@ -194,17 +204,20 @@ function RevenueChart({
 }
 
 function RoomTypeChart({ values }: { values: RoomTypeRevenue[] }) {
+  const { locale, t } = useI18n();
   const max = Math.max(...values.map((value) => Number(value.paid_amount)), 0);
   return (
     <figure className="panel finance-chart">
       <figcaption>
-        <h2>Paid receipts by room type</h2>
-        <p className="muted">Payment status: paid; grouped by payment date.</p>
+        <h2>{t("Paid receipts by room type")}</h2>
+        <p className="muted">
+          {t("Payment status: paid; grouped by payment date.")}
+        </p>
       </figcaption>
       <div
         className="finance-bar-list"
         role="img"
-        aria-label="Receipts by room type"
+        aria-label={t("Receipts by room type")}
       >
         {values.map((value) => (
           <div className="finance-bar-row" key={value.type_code}>
@@ -219,16 +232,19 @@ function RoomTypeChart({ values }: { values: RoomTypeRevenue[] }) {
                 }}
               />
             </div>
-            <strong>{money(value.paid_amount)}</strong>
+            <strong>{money(value.paid_amount, locale)}</strong>
           </div>
         ))}
-        {!values.length && <p className="muted">No room types available.</p>}
+        {!values.length && (
+          <p className="muted">{t("No room types available.")}</p>
+        )}
       </div>
     </figure>
   );
 }
 
 function BookingStatusChart({ values }: { values: BookingStatusCount[] }) {
+  const { t } = useI18n();
   const counts = new Map(
     values.map((value) => [value.status, value.booking_count]),
   );
@@ -240,19 +256,21 @@ function BookingStatusChart({ values }: { values: BookingStatusCount[] }) {
   return (
     <figure className="panel finance-chart">
       <figcaption>
-        <h2>Bookings by status</h2>
-        <p className="muted">All bookings created in the selected period.</p>
+        <h2>{t("Bookings by status")}</h2>
+        <p className="muted">
+          {t("All bookings created in the selected period.")}
+        </p>
       </figcaption>
       <div
         className="finance-bar-list"
         role="img"
-        aria-label="Bookings by status"
+        aria-label={t("Bookings by status")}
       >
         {orderedStatuses.map((status) => {
           const count = counts.get(status) ?? 0;
           return (
             <div className="finance-bar-row" key={status}>
-              <span>{statuses[status]}</span>
+              <span>{t(statuses[status])}</span>
               <div className="finance-bar-track">
                 <div
                   className="finance-bar-fill finance-status-fill"

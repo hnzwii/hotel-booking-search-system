@@ -60,14 +60,14 @@ export type Quality = {
     created_at: string;
   }[];
 };
-export const money = (value: string | number) =>
-  new Intl.NumberFormat("en-GB", {
+export const money = (value: string | number, locale = "en-GB") =>
+  new Intl.NumberFormat(locale, {
     style: "currency",
     currency: "KZT",
     maximumFractionDigits: 2,
   }).format(Number(value));
-export const dateLabel = (value: string) =>
-  new Intl.DateTimeFormat("en-GB", {
+export const dateLabel = (value: string, locale = "en-GB") =>
+  new Intl.DateTimeFormat(locale, {
     day: "numeric",
     month: "short",
     timeZone: "UTC",

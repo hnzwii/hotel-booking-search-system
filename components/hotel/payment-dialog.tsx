@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import qrcode from "qrcode-generator";
 import { Dialog } from "./dialog";
 import { api, money, type Booking } from "./types";
+import { useI18n } from "./i18n";
 
 type Method = "kaspi_qr" | "card";
 type Payment = {
@@ -12,21 +13,23 @@ type Payment = {
 };
 
 function DemoQr({ paymentId }: { paymentId: string }) {
+  const { t } = useI18n();
   const qr = qrcode(0, "M");
   qr.addData(`BIS Hotel demo payment: ${paymentId}`);
   qr.make();
-  return <img src={qr.createDataURL(5)} alt="Demo QR" />;
+  return <img src={qr.createDataURL(5)} alt={t("Demo QR")} />;
 }
 
 function DemoCardDetails({ editable = false }: { editable?: boolean }) {
+  const { t } = useI18n();
   return (
     <fieldset className="demo-card">
-      <legend>Card information · Demo only</legend>
+      <legend>{t("Card information · Demo only")}</legend>
       <label>
-        Cardholder name
+        {t("Cardholder name")}
         <input
           defaultValue={editable ? undefined : "Demo Customer"}
-          placeholder="Demo Customer"
+          placeholder={t("Demo Customer")}
           readOnly={!editable}
           required={editable}
           minLength={2}
@@ -34,53 +37,53 @@ function DemoCardDetails({ editable = false }: { editable?: boolean }) {
         />
       </label>
       <label>
-        Card number
+        {t("Card number")}
         <input
           defaultValue={editable ? undefined : "•••• •••• •••• 0000"}
-          placeholder="0000 0000 0000 0000"
+          placeholder={t("0000 0000 0000 0000")}
           readOnly={!editable}
           required={editable}
           inputMode="numeric"
           maxLength={19}
           pattern="(?:0000000000000000|0000 0000 0000 0000)"
-          title="Use the demo number 0000 0000 0000 0000"
+          title={t("Use the demo number 0000 0000 0000 0000")}
         />
       </label>
       <div className="inline-form">
         <label>
-          Expiry date
+          {t("Expiry date")}
           <input
             defaultValue={editable ? undefined : "12/30"}
-            placeholder="12/30"
+            placeholder={t("12/30")}
             readOnly={!editable}
             required={editable}
             maxLength={5}
             pattern="(?:0[1-9]|1[0-2])/[0-9]{2}"
-            title="Enter a future date in MM/YY format"
+            title={t("Enter a future date in MM/YY format")}
             onInput={(event) => {
               const input = event.currentTarget;
               const [month, year] = input.value.split("/").map(Number);
               const now = new Date();
               input.setCustomValidity(
                 input.value.length === 5 && new Date(2000 + year, month) <= now
-                  ? "Enter an expiry date that has not passed."
+                  ? t("Enter an expiry date that has not passed.")
                   : "",
               );
             }}
           />
         </label>
         <label>
-          CVV
+          {t("CVV")}
           <input
             type="password"
             defaultValue={editable ? undefined : "000"}
-            placeholder="123"
+            placeholder={t("123")}
             readOnly={!editable}
             required={editable}
             inputMode="numeric"
             maxLength={3}
             pattern="[0-9]{3}"
-            title="Enter a three-digit demo CVV"
+            title={t("Enter a three-digit demo CVV")}
           />
         </label>
       </div>
@@ -95,6 +98,7 @@ export function PaymentDialog({
   booking: Booking;
   onClose: () => void;
 }) {
+  const { locale, t } = useI18n();
   const [method, setMethod] = useState<Method>("kaspi_qr");
   const [payment, setPayment] = useState<Payment | null>(null);
   const [loading, setLoading] = useState(true);
@@ -146,76 +150,83 @@ export function PaymentDialog({
   }
 
   return (
-    <Dialog title="Payment" onClose={onClose}>
+    <Dialog title={t("Payment")} onClose={onClose}>
       <div className="booking-summary">
         <div>
-          <p>Booking {booking.booking_id}</p>
-          <strong>{money(payment?.amount ?? booking.total ?? 0)}</strong>
+          <p>
+            {t("Booking")} {booking.booking_id}
+          </p>
+          <strong>
+            {money(payment?.amount ?? booking.total ?? 0, locale)}
+          </strong>
         </div>
       </div>
       {error && (
         <p className="notice error" role="alert">
-          {error}
+          {t(error)}
         </p>
       )}
       {loading ? (
         <p className="muted" role="status">
-          Loading payment…
+          {t("Loading payment…")}
         </p>
       ) : payment ? (
         <div className="stack">
           {payment.status === "pending" ? (
             <>
-              <h3 role="status">Awaiting payment</h3>
+              <h3 role="status">{t("Awaiting payment")}</h3>
               {payment.method === "kaspi_qr" ? (
                 <div>
-                  <h4>Kaspi QR · Demo QR</h4>
+                  <h4>{t("Kaspi QR · Demo QR")}</h4>
                   <DemoQr paymentId={payment.payment_id} />
                 </div>
               ) : (
                 <DemoCardDetails />
               )}
               <p className="muted">
-                This demo leaves the booking and payment pending. No money is
-                collected.
+                {t(
+                  "This demo leaves the booking and payment pending. No money is collected.",
+                )}
               </p>
             </>
           ) : (
-            <p role="status">This payment is no longer pending.</p>
+            <p role="status">{t("This payment is no longer pending.")}</p>
           )}
           <p className="muted payment-reference">
-            Payment ID {payment.payment_id}
+            {t("Payment ID")} {payment.payment_id}
           </p>
           <button className="button secondary" type="button" onClick={onClose}>
-            Back to bookings
+            {t("Back to bookings")}
           </button>
         </div>
       ) : (
         <form className="stack" autoComplete="off" onSubmit={submit}>
           <label>
-            Payment method
+            {t("Payment method")}
             <select
               value={method}
               onChange={(e) =>
                 setMethod(e.target.value === "card" ? "card" : "kaspi_qr")
               }
             >
-              <option value="kaspi_qr">Kaspi QR</option>
-              <option value="card">Card</option>
+              <option value="kaspi_qr">{t("Kaspi QR")}</option>
+              <option value="card">{t("Card")}</option>
             </select>
           </label>
           {method === "card" && <DemoCardDetails editable />}
           <p className="muted">
             {method === "card"
-              ? "Use the sample values shown in the form. Only the demo card number is accepted."
-              : "Demo payment. No money is collected."}
+              ? t(
+                  "Use the sample values shown in the form. Only the demo card number is accepted.",
+                )
+              : t("Demo payment. No money is collected.")}
           </p>
           <button className="button" disabled={submitting}>
             {submitting
-              ? "Starting payment…"
+              ? t("Starting payment…")
               : method === "card"
-                ? "Confirm payment"
-                : "Continue"}
+                ? t("Confirm payment")
+                : t("Continue")}
           </button>
         </form>
       )}

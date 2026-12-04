@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { api, roles, type User } from "./types";
+import { useI18n } from "./i18n";
 type Account = Pick<User, "account_id" | "email" | "role"> & {
   is_active: boolean;
 };
@@ -19,6 +20,7 @@ export function StaffPanel({
   user: User;
   mode: "staff" | "housekeeping";
 }) {
+  const { t } = useI18n();
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [rooms, setRooms] = useState<CleaningRoom[]>([]);
   const [error, setError] = useState("");
@@ -73,10 +75,10 @@ export function StaffPanel({
     <div className="stack">
       {error && (
         <div className="notice error" role="alert">
-          {error}
+          {t(error)}
         </div>
       )}
-      {loading && <p role="status">Loading…</p>}
+      {loading && <p role="status">{t("Loading…")}</p>}
       {mode === "staff" ? (
         <>
           <form
@@ -98,11 +100,11 @@ export function StaffPanel({
             }}
           >
             <label>
-              Staff email
+              {t("Staff email")}
               <input name="email" type="email" maxLength={254} required />
             </label>
             <label>
-              Initial password
+              {t("Initial password")}
               <input
                 name="password"
                 type="password"
@@ -113,17 +115,17 @@ export function StaffPanel({
               />
             </label>
             <label>
-              Role
+              {t("Role")}
               <select name="role">
                 {staffRoles.map((r) => (
                   <option key={r} value={r}>
-                    {roles[r]}
+                    {t(roles[r])}
                   </option>
                 ))}
               </select>
             </label>
             <button className="button" disabled={busy}>
-              Create staff account
+              {t("Create staff account")}
             </button>
           </form>
           {accounts.map((a) => (
@@ -141,15 +143,15 @@ export function StaffPanel({
             >
               <strong>{a.email}</strong>
               {a.role === "admin" ? (
-                <span>Administrator</span>
+                <span>{t("Administrator")}</span>
               ) : (
                 <>
                   <label>
-                    Role
+                    {t("Role")}
                     <select name="role" defaultValue={a.role}>
                       {staffRoles.map((r) => (
                         <option key={r} value={r}>
-                          {roles[r]}
+                          {t(roles[r])}
                         </option>
                       ))}
                     </select>
@@ -160,10 +162,10 @@ export function StaffPanel({
                       name="active"
                       defaultChecked={a.is_active}
                     />
-                    Active
+                    {t("Active")}
                   </label>
                   <button className="button secondary" disabled={busy}>
-                    Save
+                    {t("Save")}
                   </button>
                 </>
               )}
@@ -175,20 +177,20 @@ export function StaffPanel({
           <table>
             <thead>
               <tr>
-                <th>Room</th>
-                <th>Occupancy</th>
-                <th>Condition</th>
-                <th>Cleaning</th>
-                <th>Action</th>
+                <th>{t("Room")}</th>
+                <th>{t("Occupancy")}</th>
+                <th>{t("Condition")}</th>
+                <th>{t("Cleaning")}</th>
+                <th>{t("Action")}</th>
               </tr>
             </thead>
             <tbody>
               {rooms.map((r) => (
                 <tr key={r.room_id}>
                   <td>{r.room_number}</td>
-                  <td>{r.occupied ? "Occupied" : "Vacant"}</td>
-                  <td>{r.operational_status}</td>
-                  <td>{r.cleaning_status}</td>
+                  <td>{t(r.occupied ? "Occupied" : "Vacant")}</td>
+                  <td>{t(r.operational_status)}</td>
+                  <td>{t(r.cleaning_status)}</td>
                   <td>
                     {user.role !== "reception" && (
                       <button
@@ -200,7 +202,7 @@ export function StaffPanel({
                           })
                         }
                       >
-                        {labels[r.cleaning_status]}
+                        {t(labels[r.cleaning_status])}
                       </button>
                     )}
                   </td>

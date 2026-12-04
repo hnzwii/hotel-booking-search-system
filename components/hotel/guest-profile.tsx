@@ -1,15 +1,11 @@
 import { useEffect, useState, type ReactNode, type FormEvent } from "react";
 import { api, cancellationLabels, statuses, type Booking } from "./types";
+import { useI18n } from "./i18n";
 
 type Profile = {
   full_name: string;
   email: string;
 };
-
-const stayDate = new Intl.DateTimeFormat("en-GB", {
-  dateStyle: "medium",
-  timeZone: "UTC",
-});
 
 export function GuestProfile({
   email,
@@ -24,6 +20,11 @@ export function GuestProfile({
   onViewBookings: () => void;
   onFindRoom: () => void;
 }) {
+  const { locale, t } = useI18n();
+  const stayDate = new Intl.DateTimeFormat(locale, {
+    dateStyle: "medium",
+    timeZone: "UTC",
+  });
   const [profile, setProfile] = useState<Profile | null>(null);
   const [fullName, setFullName] = useState("");
   const [bookings, setBookings] = useState<Booking[] | null>(null);
@@ -84,7 +85,7 @@ export function GuestProfile({
   if (loading) {
     return (
       <p role="status" className="muted">
-        Loading profile…
+        {t("Loading profile…")}
       </p>
     );
   }
@@ -92,44 +93,44 @@ export function GuestProfile({
   return (
     <div className="profile-grid">
       <form className="panel" onSubmit={save}>
-        <h2>Personal details</h2>
+        <h2>{t("Personal details")}</h2>
         {error && (
           <p role="alert" className="notice error">
-            {error}
+            {t(error)}
           </p>
         )}
         {saved && (
           <p role="status" className="notice success">
-            Profile saved
+            {t("Profile saved")}
           </p>
         )}
         <dl className="profile-details">
           <div>
-            <dt>Account email</dt>
+            <dt>{t("Account email")}</dt>
             <dd>{email}</dd>
           </div>
           <div>
-            <dt>Role</dt>
-            <dd>Guest</dd>
+            <dt>{t("Role")}</dt>
+            <dd>{t("Guest")}</dd>
           </div>
           {contactEmail &&
             contactEmail.toLowerCase() !== email.trim().toLowerCase() && (
               <div>
-                <dt>Contact email</dt>
+                <dt>{t("Contact email")}</dt>
                 <dd>{contactEmail}</dd>
               </div>
             )}
         </dl>
         {profile ? (
           <label>
-            Full name
+            {t("Full name")}
             <input
               required
               minLength={2}
               maxLength={100}
               value={fullName}
               disabled={saving}
-              placeholder="Not provided"
+              placeholder={t("Not provided")}
               onChange={(e) => {
                 setFullName(e.target.value);
                 setSaved(false);
@@ -137,26 +138,28 @@ export function GuestProfile({
             />
           </label>
         ) : (
-          !error && <p className="muted">Guest details are unavailable.</p>
+          !error && (
+            <p className="muted">{t("Guest details are unavailable.")}</p>
+          )
         )}
         <div className="profile-actions">
           {profile && (
             <button disabled={saving} className="button">
-              {saving ? "Saving…" : "Save name"}
+              {saving ? t("Saving…") : t("Save name")}
             </button>
           )}
           {passwordButton}
         </div>
       </form>
       <section className="panel">
-        <h2>Upcoming stay</h2>
+        <h2>{t("Upcoming stay")}</h2>
         {bookings === null ? (
-          <p className="muted">Could not load your bookings.</p>
+          <p className="muted">{t("Could not load your bookings.")}</p>
         ) : upcoming ? (
           <>
             <dl className="profile-details stay-details">
               <div>
-                <dt>Check-in</dt>
+                <dt>{t("Check-in")}</dt>
                 <dd>
                   <time dateTime={upcoming.check_in}>
                     {stayDate.format(new Date(upcoming.check_in))}
@@ -165,7 +168,7 @@ export function GuestProfile({
               </div>
               {upcoming.check_out && (
                 <div>
-                  <dt>Check-out</dt>
+                  <dt>{t("Check-out")}</dt>
                   <dd>
                     <time dateTime={upcoming.check_out}>
                       {stayDate.format(new Date(upcoming.check_out))}
@@ -175,14 +178,16 @@ export function GuestProfile({
               )}
               {upcoming.type_name && (
                 <div>
-                  <dt>Room type</dt>
+                  <dt>{t("Room type")}</dt>
                   <dd>{upcoming.type_name}</dd>
                 </div>
               )}
               <div>
-                <dt>Status</dt>
+                <dt>{t("Status")}</dt>
                 <dd>
-                  <span className="badge confirmed">{statuses.confirmed}</span>
+                  <span className="badge confirmed">
+                    {t(statuses.confirmed)}
+                  </span>
                 </dd>
               </div>
             </dl>
@@ -194,35 +199,35 @@ export function GuestProfile({
                 onViewBookings();
               }}
             >
-              View my bookings
+              {t("View my bookings")}
             </a>
           </>
         ) : (
           <>
-            <p className="muted">No upcoming stays.</p>
+            <p className="muted">{t("No upcoming stays.")}</p>
             <button
               className="button secondary"
               type="button"
               onClick={onFindRoom}
             >
-              Find a room
+              {t("Find a room")}
             </button>
           </>
         )}
       </section>
       {bookings?.some((b) => b.cancellation_status) && (
         <section className="panel">
-          <h2>Cancellation requests</h2>
+          <h2>{t("Cancellation requests")}</h2>
           <dl className="profile-details">
             {bookings.map(
               (b) =>
                 b.cancellation_status && (
                   <div key={b.booking_id}>
                     <dt>
-                      {b.booking_id} · Room {b.room_number} · {b.check_in} –{" "}
-                      {b.check_out}
+                      {b.booking_id} {t("· Room")} {b.room_number} {t("·")}{" "}
+                      {b.check_in} {t("–")} {b.check_out}
                     </dt>
-                    <dd>{cancellationLabels[b.cancellation_status]}</dd>
+                    <dd>{t(cancellationLabels[b.cancellation_status])}</dd>
                   </div>
                 ),
             )}
