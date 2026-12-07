@@ -797,6 +797,16 @@ async function handle(
       ]);
       return json({guests: guests.rows, bookings: bookings.rows, inventory: rooms.rows});
     }
+    if (/^rooms\/\d+$/.test(path) && method === "DELETE") {
+      await requireUser(["admin"]);
+      const id = z.coerce.number().int().positive().parse(path.split("/")[1]);
+      await transaction(async (db) => {
+        const result = await db.query("DELETE FROM rooms WHERE room_id=$1 RETURNING room_id", [id]);
+        if (!result.rowCount) throw new HttpError(404, "Room not found");
+        await audit(db, actor, "room.delete", String(id));
+      });
+      return json({ ok: true });
+    }
     if (path === "rooms" && method === "POST") {
       await requireUser(["admin", "manager"]);
       const data = z
@@ -920,7 +930,7 @@ async function handle(
       );
     if (code === "23505")
       return json({ error: "A record with these details already exists" }, 409);
-    if (code === "23503")
+    if (code === "23503" || code === "23001")
       return json(
         { error: "A related record is missing or still in use" },
         409,
@@ -934,4 +944,4 @@ async function handle(
     return json({ error: "Service temporarily unavailable" }, 500);
   }
 }
-export { handle as GET, handle as POST, handle as PATCH };
+export { handle as GET, handle as POST, handle as PATCH, handle as DELETE };

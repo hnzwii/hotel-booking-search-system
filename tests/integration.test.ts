@@ -2006,5 +2006,20 @@ await test("staff record lookup uses literal terms and enforces access", async (
   const rooms = (await reception.call("records/search?q=101")).data.inventory;
   assert.ok(rooms.some((room: { label: string }) => room.label === "101"));
 });
+await test("administrator room lifecycle protects booking history", async () => {
+  const admin = new Browser(), reception = new Browser();
+  await admin.login("admin"); await reception.login("reception");
+  assert.equal((await admin.call("rooms", "POST", {roomNumber:"EXAM-880",typeCode:"STD"})).status, 201);
+  const results = (await reception.call("records/search?q=exam-880")).data;
+  assert.deepEqual(results.guests, []);
+  assert.equal(results.inventory.length, 1);
+  const path = "rooms/" + results.inventory[0].id;
+  assert.equal((await reception.call(path, "DELETE")).status, 403);
+  assert.equal((await admin.call(path, "PATCH", {operationalStatus:"maintenance"})).status, 200);
+  assert.equal((await admin.call(path, "DELETE")).status, 200);
+  assert.equal((await admin.call(path, "DELETE")).status, 404);
+  const referenced = (await pool.query("SELECT room_id FROM bookings LIMIT 1")).rows[0];
+  if (referenced) assert.equal((await admin.call("rooms/" + referenced.room_id,"DELETE")).status, 409);
+});
 await pool.end();
 await new Promise<void>((resolve) => smtp.close(resolve));

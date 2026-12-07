@@ -69,6 +69,8 @@ Guest contact email and account sign-in email are separate. Editing a contact do
 
 Staff can use **Record search** to find guests, bookings and rooms together. Selecting a result opens its record.
 
+Administrators can create, inspect, update and delete rooms in **Rooms and rates**. A room referenced by a booking is protected against deletion.
+
 ## Demo walkthrough
 
 1. Search for rooms using future dates and a guest count.

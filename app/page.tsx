@@ -366,6 +366,7 @@ export default function HotelPage() {
   const [approval, setApproval] = useState<CancellationRow | null>(null);
   const [demoRefundEnabled, setDemoRefundEnabled] = useState(false);
   const [staffArrival, setStaffArrival] = useState("");
+  const [deleteRoom, setDeleteRoom] = useState<Room | null>(null);
   const [newestBookingId, setNewestBookingId] = useState<string>();
   const [guestBookingOrder, setGuestBookingOrder] = useState<"upcoming" | "newest">("upcoming");
   const guestHighlightedCard = useRef<HTMLElement>(null);
@@ -940,6 +941,18 @@ export default function HotelPage() {
               </span>
             )}
           </div>
+          {deleteRoom && <Dialog title="Delete room" onClose={() => setDeleteRoom(null)}>
+            <p>Remove room {deleteRoom.room_number}?</p>
+            <p>Rooms with booking history must be kept.</p>
+            <button className="button secondary" onClick={() => setDeleteRoom(null)}>Keep room</button>
+            <button className="button" disabled={busy} onClick={() => action(async () => {
+              const id = deleteRoom.room_id;
+              setDeleteRoom(null);
+              await api(`rooms/${id}`, "DELETE");
+              refresh();
+              setMessage("Room deleted");
+            })}>Delete room</button>
+          </Dialog>}
           {error && (
             <div role="alert" className="notice error">
               {error}
@@ -2135,6 +2148,8 @@ export default function HotelPage() {
                             ? "Set maintenance"
                             : "Set ready"}
                         </button>
+                        {user?.role === "admin" && <button className="text-button room-delete" disabled={busy}
+                          onClick={() => setDeleteRoom(r)}>Delete room</button>}
                       </td>
                     )}
                   </tr>
