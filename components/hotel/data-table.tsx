@@ -6,6 +6,7 @@ import {
   createContext,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -34,7 +35,6 @@ type TableProps<T> = {
   className?: string;
 };
 
-const collator = new Intl.Collator("en", { numeric: true });
 const TableSort = createContext<{
   active: Sort | null;
   toggle: (column: string) => void;
@@ -90,7 +90,8 @@ export function DataTable<T>({
   emptyMessage = "No records yet.",
   className = "",
 }: TableProps<T>) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const collator = useMemo(() => new Intl.Collator(locale, { numeric: true }), [locale]);
   const [query, setQuery] = useState(focus?.query ?? "");
   const [exactId, setExactId] = useState(focus?.id);
   const [selected, setSelected] = useState<Record<string, string>>({});
@@ -131,7 +132,7 @@ export function DataTable<T>({
       const order =
         typeof left === "number" && typeof right === "number"
           ? left - right
-          : collator.compare(String(left), String(right));
+          : collator.compare(String(t(left)), String(t(right)));
       return direction * order || defaultCompare?.(a, b) || 0;
     });
   } else if (defaultCompare) {
@@ -202,7 +203,7 @@ export function DataTable<T>({
                 <option value="">{t("All")}</option>
                 {(
                   filterOptions?.[name] ??
-                  [...options].filter(Boolean).sort(collator.compare)
+                  [...options].filter(Boolean).sort((a, b) => collator.compare(t(a), t(b)))
                 ).map((option) => (
                   <option key={option} value={option}>
                     {t(filterLabels?.[name]?.(option) ?? option)}

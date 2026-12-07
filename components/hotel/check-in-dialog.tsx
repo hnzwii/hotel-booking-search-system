@@ -38,7 +38,7 @@ export function CheckInDialog({
   onClose: () => void;
   onConfirmed: () => void;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const endpoint = `bookings/${encodeURIComponent(bookingId)}/check-in`;
   const [details, setDetails] = useState<CheckInDetails | null>(null);
   const [revision, setRevision] = useState(0);
@@ -143,11 +143,11 @@ export function CheckInDialog({
               )}
               <div>
                 <dt>{t("Check-in")}</dt>
-                <dd>{dateLabel(booking.check_in)}</dd>
+                <dd>{dateLabel(booking.check_in, locale)}</dd>
               </div>
               <div>
                 <dt>{t("Check-out")}</dt>
-                <dd>{dateLabel(booking.check_out)}</dd>
+                <dd>{dateLabel(booking.check_out, locale)}</dd>
               </div>
               <div>
                 <dt>{t("Room type")}</dt>

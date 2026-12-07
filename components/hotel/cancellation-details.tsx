@@ -61,7 +61,7 @@ export function GuestCancellationSummary({ booking }: { booking: Booking }) {
 }
 
 export function GuestCancellation({ booking }: { booking: Booking }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [open, setOpen] = useState(false);
   const status = booking.cancellation_status;
   if (!status) return null;
@@ -91,11 +91,11 @@ export function GuestCancellation({ booking }: { booking: Booking }) {
             </div>
             <div>
               <dt>{t("Check-in")}</dt>
-              <dd>{dateLabel(booking.check_in)}</dd>
+              <dd>{dateLabel(booking.check_in, locale)}</dd>
             </div>
             <div>
               <dt>{t("Check-out")}</dt>
-              <dd>{dateLabel(booking.check_out)}</dd>
+              <dd>{dateLabel(booking.check_out, locale)}</dd>
             </div>
           </dl>
           <CancellationDetails request={booking} emphasizeRefund />
@@ -132,7 +132,7 @@ export function StaffRefundStatus({
   request: Pick<Booking, "cancellation_status" | "cancellation_payment">;
   needsAction: boolean;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   if (request.cancellation_status !== "approved") return "—";
   const payment = request.cancellation_payment;
   if (!payment) return <span className="muted">{t("No refund needed")}</span>;
@@ -142,7 +142,7 @@ export function StaffRefundStatus({
         {t(refundStatusLabel(payment))}
       </span>
       <small>
-        {money(payment.amount)} · {t(paymentMethod[payment.method])}
+        {money(payment.amount, locale)} · {t(paymentMethod[payment.method])}
       </small>
     </>
   );
@@ -159,7 +159,7 @@ export function CancellationDetails({
     Partial<Pick<Booking, "cancellation_status">>;
   emphasizeRefund?: boolean;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { cancellation_payment } = request;
   return (
     <div className="cancellation-details">
@@ -172,7 +172,7 @@ export function CancellationDetails({
                 {t(refundStatusLabel(cancellation_payment))}
               </strong>
               <div>
-                {money(cancellation_payment.amount)} ·{" "}
+                {money(cancellation_payment.amount, locale)} ·{" "}
                 {t(paymentMethod[cancellation_payment.method])}
               </div>
             </>
@@ -193,7 +193,7 @@ export function CancellationRefundPreview({
     cancellation_payment?: CancellationPayment | null;
   };
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const payment = booking.cancellation_payment;
   return (
     <dl className="profile-details stay-details">
@@ -215,7 +215,7 @@ export function CancellationRefundPreview({
         <>
           <div>
             <dt>{t("Refund amount")}</dt>
-            <dd>{money(payment.amount)}</dd>
+            <dd>{money(payment.amount, locale)}</dd>
           </div>
           <div>
             <dt>{t("Original payment method")}</dt>

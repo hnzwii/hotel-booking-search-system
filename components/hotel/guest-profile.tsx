@@ -54,7 +54,7 @@ export function GuestProfile({
   onViewBookings: () => void;
   onFindRoom: () => void;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [profile, setProfile] = useState<Profile | null>(null);
   const [details, setDetails] = useState(() => profileDetails(null));
   const [bookings, setBookings] = useState<Booking[] | null>(null);
@@ -301,7 +301,7 @@ export function GuestProfile({
                 <dt>{t("Check-in")}</dt>
                 <dd>
                   <time dateTime={booking.check_in}>
-                    {dateLabel(booking.check_in)}
+                    {dateLabel(booking.check_in, locale)}
                   </time>
                 </dd>
               </div>
@@ -309,7 +309,7 @@ export function GuestProfile({
                 <dt>{t("Check-out")}</dt>
                 <dd>
                   <time dateTime={booking.check_out}>
-                    {dateLabel(booking.check_out)}
+                    {dateLabel(booking.check_out, locale)}
                   </time>
                 </dd>
               </div>
@@ -343,7 +343,7 @@ export function GuestProfile({
                   <dt>{t("Check-in")}</dt>
                   <dd>
                     <time dateTime={upcoming.check_in}>
-                      {dateLabel(upcoming.check_in)}
+                      {dateLabel(upcoming.check_in, locale)}
                     </time>
                   </dd>
                 </div>
@@ -352,7 +352,7 @@ export function GuestProfile({
                     <dt>{t("Check-out")}</dt>
                     <dd>
                       <time dateTime={upcoming.check_out}>
-                        {dateLabel(upcoming.check_out)}
+                        {dateLabel(upcoming.check_out, locale)}
                       </time>
                     </dd>
                   </div>
@@ -464,8 +464,8 @@ export function GuestProfile({
               b.type_name,
               b.check_in,
               b.check_out,
-              dateLabel(b.check_in),
-              dateLabel(b.check_out),
+              dateLabel(b.check_in, locale),
+              dateLabel(b.check_out, locale),
             ]}
             filters={{
               "Room type": (b) => b.type_name,
@@ -487,12 +487,12 @@ export function GuestProfile({
                 <td>{t(booking.type_name)}</td>
                 <td>
                   <time dateTime={booking.check_in}>
-                    {dateLabel(booking.check_in)}
+                    {dateLabel(booking.check_in, locale)}
                   </time>
                 </td>
                 <td>
                   <time dateTime={booking.check_out}>
-                    {dateLabel(booking.check_out)}
+                    {dateLabel(booking.check_out, locale)}
                   </time>
                 </td>
                 <td>
@@ -520,8 +520,8 @@ export function GuestProfile({
               <div key={booking.booking_id}>
                 <dt>
                   {t("Booking {id}", { id: booking.booking_id })} ·{" "}
-                  {dateLabel(booking.check_in)} –{" "}
-                  {dateLabel(booking.check_out)}
+                  {dateLabel(booking.check_in, locale)} –{" "}
+                  {dateLabel(booking.check_out, locale)}
                 </dt>
                 <dd>
                   <GuestCancellation booking={booking} />

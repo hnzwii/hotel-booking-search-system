@@ -25,7 +25,7 @@ export default function QrPaymentPage({
 }: {
   params: Promise<{ token: string }>;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { token } = use(params);
   const [payment, setPayment] = useState<QrPayment | null>(null);
   const [loading, setLoading] = useState(true);
@@ -109,13 +109,13 @@ export default function QrPaymentPage({
               <div>
                 <dt>{t("Stay")}</dt>
                 <dd>
-                  {dateLabel(payment.check_in)} – {dateLabel(payment.check_out)}
+                  {dateLabel(payment.check_in, locale)} – {dateLabel(payment.check_out, locale)}
                 </dd>
               </div>
               <div>
                 <dt>{t("Total")}</dt>
                 <dd>
-                  <strong>{money(payment.amount)}</strong>
+                  <strong>{money(payment.amount, locale)}</strong>
                 </dd>
               </div>
             </dl>

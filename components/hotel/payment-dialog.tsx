@@ -239,7 +239,7 @@ export function PaymentDialog({
   onClose: () => void;
   onConfirmed: () => void;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [method, setMethod] = useState<Method | null>(null);
   const [payment, setPayment] = useState<Payment | null>(null);
   const [loading, setLoading] = useState(true);
@@ -408,11 +408,11 @@ export function PaymentDialog({
         <div>
           <p>{t("Booking ")}{booking.booking_id}</p>
           <p>
-            {t(booking.type_name)} · {dateLabel(booking.check_in)} –{" "}
-            {dateLabel(booking.check_out)}
+            {t(booking.type_name)} · {dateLabel(booking.check_in, locale)} –{" "}
+            {dateLabel(booking.check_out, locale)}
           </p>
           <strong>
-            {t(total === undefined ? "Total unavailable" : money(total))}
+            {t(total === undefined ? "Total unavailable" : money(total, locale))}
           </strong>
         </div>
       </div>

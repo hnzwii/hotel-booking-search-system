@@ -1022,7 +1022,7 @@ export default function HotelPage() {
             {tab !== "profile" && (
               <span className="date-chip">
                 <CalendarDays size={16} />
-                {translate(today ? dateLabel(today) : "Connecting…")}
+                {translate(today ? dateLabel(today, locale) : "Connecting…")}
               </span>
             )}
           </div>
@@ -1166,7 +1166,7 @@ export default function HotelPage() {
                 <div className="section-title">
                   <h2>{translate("Available rooms")}</h2>
                   <span className="muted">
-                    {dateLabel(checkIn)} — {dateLabel(checkOut)}
+                    {dateLabel(checkIn, locale)} — {dateLabel(checkOut, locale)}
                   </span>
                 </div>
               )}
@@ -1217,7 +1217,7 @@ export default function HotelPage() {
                         >{translate("View Details ")}<ChevronRight size={15} />
                         </button>
                         <div className="price">
-                          {money(type.base_rate)} <small>{translate("/ night")}</small>
+                          {money(type.base_rate, locale)} <small>{translate("/ night")}</small>
                         </div>
                         <div className="room-footer">
                           <span className="availability">
@@ -1462,8 +1462,8 @@ export default function HotelPage() {
                     <td>{type.maintenance_rooms}</td>
                     <td>{type.active_bookings}</td>
                     <td>{type.booked_nights}</td>
-                    <td>{money(type.average_nightly_rate)}</td>
-                    <td>{money(type.active_booking_value)}</td>
+                    <td>{money(type.average_nightly_rate, locale)}</td>
+                    <td>{money(type.active_booking_value, locale)}</td>
                   </tr>
                 )}
               </DataTable>
@@ -1528,7 +1528,7 @@ export default function HotelPage() {
                         {translate(payment.status)}
                       </span>
                     </td>
-                    <td>{money(payment.amount)}</td>
+                    <td>{money(payment.amount, locale)}</td>
                   </tr>
                 )}
               </DataTable>
@@ -1581,9 +1581,9 @@ export default function HotelPage() {
                     <td>{month.booking_count}</td>
                     <td>{month.cancelled_bookings}</td>
                     <td>{month.booked_nights}</td>
-                    <td>{money(month.booked_value)}</td>
-                    <td>{money(month.paid_amount)}</td>
-                    <td>{money(month.pending_amount)}</td>
+                    <td>{money(month.booked_value, locale)}</td>
+                    <td>{money(month.paid_amount, locale)}</td>
+                    <td>{money(month.pending_amount, locale)}</td>
                   </tr>
                 )}
               </DataTable>
@@ -1627,8 +1627,8 @@ export default function HotelPage() {
                     b.full_name,
                     b.check_in,
                     b.check_out,
-                    dateLabel(b.check_in),
-                    dateLabel(b.check_out),
+                    dateLabel(b.check_in, locale),
+                    dateLabel(b.check_out, locale),
                   ]}
                   filters={{ Decision: cancellationRequestLabel, Arrival: (b) => b.check_in }}
                   filterLabels={{ Arrival: dateLabel }}
@@ -1660,7 +1660,7 @@ export default function HotelPage() {
                         </td>
                         <td>{b.full_name}</td>
                         <td>
-                          {dateLabel(b.check_in)} — {dateLabel(b.check_out)}
+                          {dateLabel(b.check_in, locale)} — {dateLabel(b.check_out, locale)}
                         </td>
                         <td className="request-cell">
                           <CancellationReason request={b} />
@@ -1777,10 +1777,10 @@ export default function HotelPage() {
                       <GuestCancellationSummary booking={b} />
                       {b.room_number && isCurrentStay(b, today) && <p>{translate("Room № ")}{b.room_number}</p>}
                       <dl className="profile-details stay-details">
-                        <div><dt>{translate("Check-in")}</dt><dd>{dateLabel(b.check_in)}</dd></div>
-                        <div><dt>{translate("Check-out")}</dt><dd>{dateLabel(b.check_out)}</dd></div>
+                        <div><dt>{translate("Check-in")}</dt><dd>{dateLabel(b.check_in, locale)}</dd></div>
+                        <div><dt>{translate("Check-out")}</dt><dd>{dateLabel(b.check_out, locale)}</dd></div>
                         <div><dt>{translate("Guest")}</dt><dd>{b.full_name}<small>{b.email}</small></dd></div>
-                        <div><dt>{translate("Total")}</dt><dd>{money(b.total || 0)}<small>{money(b.booked_rate)}{translate(" / night")}</small></dd></div>
+                        <div><dt>{translate("Total")}</dt><dd>{money(b.total || 0, locale)}<small>{money(b.booked_rate, locale)}{translate(" / night")}</small></dd></div>
                       </dl>
                       <p className="booking-id">{translate("Special request: ")}{b.special_request || "—"}</p>
                       <div className="booking-card-actions">
@@ -1835,8 +1835,8 @@ export default function HotelPage() {
                     b.type_name,
                     b.check_in,
                     b.check_out,
-                    dateLabel(b.check_in),
-                    dateLabel(b.check_out),
+                    dateLabel(b.check_in, locale),
+                    dateLabel(b.check_out, locale),
                     b.special_request,
                   ]}
                   filters={{
@@ -1887,7 +1887,7 @@ export default function HotelPage() {
                         </td>
                       )}
                       <td>
-                        {dateLabel(b.check_in)} — {dateLabel(b.check_out)}
+                        {dateLabel(b.check_in, locale)} — {dateLabel(b.check_out, locale)}
                         <small>
                           {translate(b.type_name || "Stay")}
                           {translate(b.guests
@@ -1897,8 +1897,8 @@ export default function HotelPage() {
                       </td>
                       {user?.role !== "housekeeping" && (
                         <td>
-                          <strong>{money(b.total || 0)}</strong>
-                          <small>{money(b.booked_rate)}{translate(" / night")}</small>
+                          <strong>{money(b.total || 0, locale)}</strong>
+                          <small>{money(b.booked_rate, locale)}{translate(" / night")}</small>
                         </td>
                       )}
                       <td>
@@ -2472,8 +2472,8 @@ export default function HotelPage() {
               <dl className="profile-details stay-details">
                 <div><dt>{translate("Booking")}</dt><dd>{details.booking.booking_id}</dd></div>
                 <div><dt>{translate("Status")}</dt><dd><BookingStatusBadge booking={details.booking} /></dd></div>
-                <div><dt>{translate("Check-in")}</dt><dd>{dateLabel(details.booking.check_in)}</dd></div>
-                <div><dt>{translate("Check-out")}</dt><dd>{dateLabel(details.booking.check_out)}</dd></div>
+                <div><dt>{translate("Check-in")}</dt><dd>{dateLabel(details.booking.check_in, locale)}</dd></div>
+                <div><dt>{translate("Check-out")}</dt><dd>{dateLabel(details.booking.check_out, locale)}</dd></div>
                 {details.booking.room_number && isCurrentStay(details.booking, today) && (
                   <>
                     <div><dt>{translate("Room number")}</dt><dd>{details.booking.room_number}</dd></div>
@@ -2492,7 +2492,7 @@ export default function HotelPage() {
             <h3>{translate("Room facilities")}</h3>
             <RoomFacts room={details.room} full />
             <div className="price">
-              {money(details.booking?.booked_rate ?? details.room.base_rate)} <small>{translate("/ night")}</small>
+              {money(details.booking?.booked_rate ?? details.room.base_rate, locale)} <small>{translate("/ night")}</small>
             </div>
             {!details.booking && <button
               type="button"
@@ -2535,7 +2535,7 @@ export default function HotelPage() {
               <div>
                 <h3>{translate(selection.type_name)}</h3>
                 <p>
-                  {dateLabel(checkIn)} — {dateLabel(checkOut)} · {count}{translate(" guests")}</p>
+                  {dateLabel(checkIn, locale)} — {dateLabel(checkOut, locale)} · {count}{translate(" guests")}</p>
               </div>
             </div>
             {staff && (
@@ -2584,7 +2584,7 @@ export default function HotelPage() {
               />
             </label>
             <div className="total">
-              <span>{translate("Estimated total for the stay")}<small>{money(selection.base_rate)}{translate(" / night")}</small>
+              <span>{translate("Estimated total for the stay")}<small>{money(selection.base_rate, locale)}{translate(" / night")}</small>
               </span>
               <strong>
                 {money(
@@ -2592,6 +2592,7 @@ export default function HotelPage() {
                     Math.round(
                       (Date.parse(checkOut) - Date.parse(checkIn)) / 86400000,
                     ),
+                  locale,
                 )}
               </strong>
             </div>
@@ -2699,7 +2700,7 @@ export default function HotelPage() {
                 <dt>{translate("Check-in")}</dt>
                 <dd>
                   <time dateTime={cancellationRequest.check_in}>
-                    {dateLabel(cancellationRequest.check_in)}
+                    {dateLabel(cancellationRequest.check_in, locale)}
                   </time>
                 </dd>
               </div>
@@ -2707,7 +2708,7 @@ export default function HotelPage() {
                 <dt>{translate("Check-out")}</dt>
                 <dd>
                   <time dateTime={cancellationRequest.check_out}>
-                    {dateLabel(cancellationRequest.check_out)}
+                    {dateLabel(cancellationRequest.check_out, locale)}
                   </time>
                 </dd>
               </div>
@@ -2865,7 +2866,7 @@ export default function HotelPage() {
                 }
               />
             </label>
-            <p className="muted">{translate("The booked rate of ")}{money(edit.booked_rate)}{translate(" / night is kept. Cancellation and completion are final.")}</p>
+            <p className="muted">{translate("The booked rate of ")}{money(edit.booked_rate, locale)}{translate(" / night is kept. Cancellation and completion are final.")}</p>
             {edit.status === "cancelled" && edit.cancellation_status === "pending" && (
               <CancellationRefundPreview booking={edit} />
             )}
