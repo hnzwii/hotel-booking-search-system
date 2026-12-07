@@ -1,4 +1,6 @@
 "use client";
+import { LanguagePicker, useLanguage } from "@/components/hotel/language";
+
 import { DataTable, SortableHeader, type TableTarget } from "@/components/hotel/data-table";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
@@ -217,15 +219,16 @@ type FinanceDashboard = {
 };
 
 function RoomGallery({ room }: { room: CatalogRoom }) {
+  const { t: translate } = useLanguage();
   const [index, setIndex] = useState(0);
   const photos = room.photos?.length ? room.photos : [];
   const current = index % Math.max(photos.length, 1);
-  if (!photos.length) return <div className="room-photo-empty"><BedDouble size={40} /><span>Room photos unavailable</span></div>;
+  if (!photos.length) return <div className="room-photo-empty"><BedDouble size={40} /><span>{translate("Room photos unavailable")}</span></div>;
   return (
     <div className="room-gallery">
       <img
         src={photos[current]}
-        alt={`${room.type_name} — photo ${current + 1}`}
+        alt={translate(`${room.type_name} — photo ${current + 1}`)}
         className="room-photo"
         loading="lazy"
       />
@@ -236,7 +239,7 @@ function RoomGallery({ room }: { room: CatalogRoom }) {
           <button
             type="button"
             className="button secondary small"
-            aria-label="Previous photo"
+            aria-label={translate("Previous photo")}
             onClick={() =>
               setIndex((current + photos.length - 1) % photos.length)
             }
@@ -249,7 +252,7 @@ function RoomGallery({ room }: { room: CatalogRoom }) {
           <button
             type="button"
             className="button secondary small"
-            aria-label="Next photo"
+            aria-label={translate("Next photo")}
             onClick={() => setIndex((current + 1) % photos.length)}
           >
             ›
@@ -267,6 +270,7 @@ function RoomFacts({
   room: CatalogRoom;
   full?: boolean;
 }) {
+  const { t: translate } = useLanguage();
   const facts = [
     room.size_m2 ? `${room.size_m2} m²` : null,
     room.bed_type,
@@ -283,7 +287,7 @@ function RoomFacts({
             key={i}
             className="room-fact"
           >
-            {fact}
+            {translate(fact)}
           </span>
         ))}
       </div>
@@ -294,7 +298,7 @@ function RoomFacts({
             className="room-amenity"
           >
             <Check size={14} />
-            {item}
+            {translate(item)}
           </span>
         ))}
       </div>
@@ -312,6 +316,7 @@ function plusDay(date: string, days: number) {
   return Number.isNaN(d.valueOf()) ? "" : d.toISOString().slice(0, 10);
 }
 export default function HotelPage() {
+  const { t: translate } = useLanguage();
   const [user, setUser] = useState<User | null>(null),
     [ready, setReady] = useState(false),
     [today, setToday] = useState(""),
@@ -858,18 +863,16 @@ export default function HotelPage() {
           setMessage("Check your account email for a password change link.");
         })
       }
-    >
-      Email me a password change link
-    </button>
+    >{translate("Email me a password change link")}</button>
   );
   return (
     <div className={`app-shell ${staff ? "staff-shell" : "guest-shell"}`}>
       <aside className="sidebar">
         <a className="brand" href="/">
           <BedDouble size={28} aria-hidden="true" />
-          <span>Hotel Booking System<small>Comfort in every stay</small></span>
+          <span>{translate("Hotel Booking System")}<small>{translate("Comfort in every stay")}</small></span>
         </a>
-        <nav aria-label="Main navigation">
+        <nav aria-label={translate("Main navigation")}>
           {nav
             .filter((n) => n.show)
             .map((n) => (
@@ -880,7 +883,7 @@ export default function HotelPage() {
                 onClick={() => navigate(n.id)}
               >
                 <n.icon size={19} />
-                {n.label}
+                {translate(n.label)}
                 {tab === n.id && <ChevronRight size={16} />}
               </button>
             ))}
@@ -888,18 +891,18 @@ export default function HotelPage() {
       </aside>
       <div className="workspace">
         <header className="topbar">
-          <span className="breadcrumb">
-            BIS <span>/</span> {staff ? "Staff area" : "Room booking"}
+          <span className="breadcrumb">{translate("BIS ")}<span>/</span> {translate(staff ? "Staff area" : "Room booking")}
           </span>
+          <LanguagePicker />
           {user ? (
             <div className="account">
               <span>
-                <strong>{roles[user.role]}</strong>
+                <strong>{translate(roles[user.role])}</strong>
                 <small>{user.email}</small>
               </span>
               <button
                 className="icon-button"
-                aria-label="Sign out"
+                aria-label={translate("Sign out")}
                 disabled={busy}
                 onClick={() =>
                   action(async () => {
@@ -923,45 +926,44 @@ export default function HotelPage() {
               className="button small"
               disabled={!ready}
               onClick={() => setAuth("login")}
-            >
-              Sign in <ArrowRight size={15} />
+            >{translate("Sign in ")}<ArrowRight size={15} />
             </button>
           )}
         </header>
         <main>
           <div className="page-heading">
             <div>
-              <h1>{tab === "bookings" && !staff ? "My bookings" : titles[tab]}</h1>
-              {tab !== "profile" && <p className="muted">{subtitles[tab]}</p>}
+              <h1>{translate(tab === "bookings" && !staff ? "My bookings" : titles[tab])}</h1>
+              {tab !== "profile" && <p className="muted">{translate(subtitles[tab])}</p>}
             </div>
             {tab !== "profile" && (
               <span className="date-chip">
                 <CalendarDays size={16} />
-                {today ? dateLabel(today) : "Connecting…"}
+                {translate(today ? dateLabel(today) : "Connecting…")}
               </span>
             )}
           </div>
-          {deleteRoom && <Dialog title="Delete room" onClose={() => setDeleteRoom(null)}>
-            <p>Remove room {deleteRoom.room_number}?</p>
-            <p>Rooms with booking history must be kept.</p>
-            <button className="button secondary" onClick={() => setDeleteRoom(null)}>Keep room</button>
+          {deleteRoom && <Dialog title={translate("Delete room")} onClose={() => setDeleteRoom(null)}>
+            <p>{translate("Remove room ")}{deleteRoom.room_number}?</p>
+            <p>{translate("Rooms with booking history must be kept.")}</p>
+            <button className="button secondary" onClick={() => setDeleteRoom(null)}>{translate("Keep room")}</button>
             <button className="button" disabled={busy} onClick={() => action(async () => {
               const id = deleteRoom.room_id;
               setDeleteRoom(null);
               await api(`rooms/${id}`, "DELETE");
               refresh();
               setMessage("Room deleted");
-            })}>Delete room</button>
+            })}>{translate("Delete room")}</button>
           </Dialog>}
           {error && (
             <div role="alert" className="notice error">
-              {error}
+              {translate(error)}
             </div>
           )}
           {message && (
             <div role="status" className="notice success">
               <Check size={18} />
-              {message}
+              {translate(message)}
             </div>
           )}
           {canReceive && tab === "records" && <RecordSearch onSelect={navigate} />}
@@ -978,16 +980,16 @@ export default function HotelPage() {
               {!staff && (
                 <section className="stay-hero">
                   <div>
-                    <span className="stay-eyebrow">YOUR NEXT STAY</span>
-                    <h2>Find your perfect stay.</h2>
-                    <p>Discover a comfortable room for your next visit.</p>
+                    <span className="stay-eyebrow">{translate("YOUR NEXT STAY")}</span>
+                    <h2>{translate("Find your perfect stay.")}</h2>
+                    <p>{translate("Discover a comfortable room for your next visit.")}</p>
                   </div>
                   <BedDouble size={64} aria-hidden="true" />
                 </section>
               )}
               <form
                 className="search-bar"
-                aria-label="Room search"
+                aria-label={translate("Room search")}
                 onSubmit={search}
               >
                 <DateField
@@ -1009,36 +1011,30 @@ export default function HotelPage() {
                   value={checkOut}
                   onChange={(value) => changeStay(() => setCheckOut(value))}
                 />
-                <label>
-                  Guests
-                  <select
+                <label>{translate("Guests")}<select
                     value={count}
                     onChange={(e) => changeStay(() => setCount(e.target.value))}
                   >
                     {[1, 2, 3, 4].map((n) => (
                       <option key={n} value={n}>
-                        {n} {n === 1 ? "guest" : "guests"}
+                        {translate(`${n} ${n === 1 ? "guest" : "guests"}`)}
                       </option>
                     ))}
                   </select>
                 </label>
-                <label>
-                  Room type
-                  <select
+                <label>{translate("Room type")}<select
                     value={category}
                     onChange={(e) => setCategory(e.target.value)}
                   >
-                    <option value="">All room types</option>
+                    <option value="">{translate("All room types")}</option>
                     {catalog.map((type) => (
                       <option key={type.type_code} value={type.type_code}>
-                        {type.type_name}
+                        {translate(type.type_name)}
                       </option>
                     ))}
                   </select>
                 </label>
-                <label>
-                  Max price (₸/night)
-                  <input
+                <label>{translate("Max price (₸/night)")}<input
                     type="number"
                     min={0}
                     step="0.01"
@@ -1050,15 +1046,13 @@ export default function HotelPage() {
                     }
                   />
                 </label>
-                <label>
-                  Sort by
-                  <select
+                <label>{translate("Sort by")}<select
                     value={priceOrder}
                     onChange={(e) => setPriceOrder(e.target.value)}
                   >
-                    <option value="default">Default order</option>
-                    <option value="asc">Price: low to high</option>
-                    <option value="desc">Price: high to low</option>
+                    <option value="default">{translate("Default order")}</option>
+                    <option value="asc">{translate("Price: low to high")}</option>
+                    <option value="desc">{translate("Price: high to low")}</option>
                   </select>
                 </label>
                 <button
@@ -1066,65 +1060,55 @@ export default function HotelPage() {
                   disabled={busy || searching || !today}
                 >
                   <Search size={18} />
-                  {searching ? "Searching…" : "Search rooms"}
+                  {translate(searching ? "Searching…" : "Search rooms")}
                 </button>
                 <div className="search-filter-actions">
                   {invalidPrice && (
-                    <p id="price-limit-error" role="alert">
-                      Enter a price of 0 KZT or more.
-                    </p>
+                    <p id="price-limit-error" role="alert">{translate("Enter a price of 0 KZT or more.")}</p>
                   )}
                   <button
                     className="text-button"
                     type="button"
                     onClick={resetFilters}
-                  >
-                    Reset filters
-                  </button>
+                  >{translate("Reset filters")}</button>
                 </div>
               </form>
               {catalogError && (
                 <div role="alert" className="notice error">
-                  {catalogError}{" "}
-                  <button className="text-button" type="button" onClick={() => setCatalogRevision((value) => value + 1)}>
-                    Retry room types
-                  </button>
+                  {translate(catalogError)}{" "}
+                  <button className="text-button" type="button" onClick={() => setCatalogRevision((value) => value + 1)}>{translate("Retry room types")}</button>
                 </div>
               )}
               {searched && (
                 <div className="section-title">
-                  <h2>Available rooms</h2>
+                  <h2>{translate("Available rooms")}</h2>
                   <span className="muted">
                     {dateLabel(checkIn)} — {dateLabel(checkOut)}
                   </span>
                 </div>
               )}
               {searchResult.status === "loading" ? (
-                <p role="status" className="muted">
-                  Checking availability…
-                </p>
+                <p role="status" className="muted">{translate("Checking availability…")}</p>
               ) : searchResult.status === "error" ? (
                 <div role="alert" className="notice error">
-                  {searchResult.message}
+                  {translate(searchResult.message)}
                 </div>
               ) : searched && matchingTypes.length === 0 ? (
                 <div className="empty">
                   <BedDouble />
-                  <h3>{selectedRoomType
+                  <h3>{translate(selectedRoomType
                     ? `No ${selectedRoomType.type_name} rooms are available for these dates`
-                    : "No rooms available for these dates"}</h3>
-                  <p>Try different dates or fewer guests.</p>
+                    : "No rooms available for these dates")}</h3>
+                  <p>{translate("Try different dates or fewer guests.")}</p>
                 </div>
               ) : searched && visibleTypes.length === 0 ? (
                 <div className="empty">
-                  <h3>No rooms match your current budget</h3>
+                  <h3>{translate("No rooms match your current budget")}</h3>
                   <button
                     className="button secondary"
                     type="button"
                     onClick={resetFilters}
-                  >
-                    Reset filters
-                  </button>
+                  >{translate("Reset filters")}</button>
                 </div>
               ) : searched ? (
                 <div className="room-grid">
@@ -1133,32 +1117,30 @@ export default function HotelPage() {
                       <RoomGallery room={type} />
                       <div className="room-body">
                         <div className="room-title">
-                          <h3>{type.type_name}</h3>
+                          <h3>{translate(type.type_name)}</h3>
                           <span>
-                            <Users size={15} /> up to {type.capacity}
+                            <Users size={15} />{translate(" up to ")}{type.capacity}
                           </span>
                         </div>
                         <p>
-                          {type.description ||
-                            `${type.type_name} for up to ${type.capacity} guests.`}
+                          {translate(type.description ||
+                            `${type.type_name} for up to ${type.capacity} guests.`)}
                         </p>
                         <RoomFacts room={type} />
                         <button
                           type="button"
                           className="text-button"
                           onClick={() => setDetails({ room: type })}
-                        >
-                          View Details <ChevronRight size={15} />
+                        >{translate("View Details ")}<ChevronRight size={15} />
                         </button>
                         <div className="price">
-                          {money(type.base_rate)} <small>/ night</small>
+                          {money(type.base_rate)} <small>{translate("/ night")}</small>
                         </div>
                         <div className="room-footer">
                           <span className="availability">
-                            {type.available} available
-                            {staff && type.room_numbers?.length
+                            {translate(type.available)}{translate(" available")}{translate(staff && type.room_numbers?.length
                               ? ` · ${type.room_numbers.length === 1 ? "Room" : "Rooms"} ${type.room_numbers.join(", ")}`
-                              : ""}
+                              : "")}
                           </span>
                           <button
                             className="button small"
@@ -1171,8 +1153,7 @@ export default function HotelPage() {
                               setSelection(type);
                               setSpecial("");
                             }}
-                          >
-                            Book room <ArrowRight size={15} />
+                          >{translate("Book room ")}<ArrowRight size={15} />
                           </button>
                         </div>
                       </div>
@@ -1183,74 +1164,69 @@ export default function HotelPage() {
             </>
           )}
           {dataLoading && !error && tab !== "search" && tab !== "profile" && (
-            <p role="status" className="muted">
-              Loading…
-            </p>
+            <p role="status" className="muted">{translate("Loading…")}</p>
           )}
           {tab === "finance" && finance && !dataLoading && (
             <>
               <div className="finance-grid">
                 <article className="panel finance-metric">
-                  <small>Collected payments</small>
+                  <small>{translate("Collected payments")}</small>
                   <strong>{money(finance.summary.collected_revenue)}</strong>
-                  <span className="muted">Paid transactions only</span>
+                  <span className="muted">{translate("Paid transactions only")}</span>
                 </article>
                 <article className="panel finance-metric">
-                  <small>Awaiting payment</small>
+                  <small>{translate("Awaiting payment")}</small>
                   <strong>{money(finance.summary.pending_payments)}</strong>
-                  <span className="muted">Pending demo payments</span>
+                  <span className="muted">{translate("Pending demo payments")}</span>
                 </article>
                 <article className="panel finance-metric">
-                  <small>Value of active bookings</small>
+                  <small>{translate("Value of active bookings")}</small>
                   <strong>{money(finance.summary.active_booking_value)}</strong>
-                  <span className="muted">Pending and confirmed bookings</span>
+                  <span className="muted">{translate("Pending and confirmed bookings")}</span>
                 </article>
                 <article className="panel finance-metric">
-                  <small>Current occupancy</small>
+                  <small>{translate("Current occupancy")}</small>
                   <strong>
                     {finance.summary.occupied_rooms} /{" "}
                     {finance.summary.total_rooms}
                   </strong>
                   <span className="muted">
-                    {finance.summary.total_rooms
+                    {translate(finance.summary.total_rooms
                       ? `${Math.round(
                           (finance.summary.occupied_rooms /
                             finance.summary.total_rooms) *
                             100,
                         )}% of rooms occupied`
-                      : "No rooms configured"}
+                      : "No rooms configured")}
                   </span>
                 </article>
                 <article className="panel finance-metric">
-                  <small>Active bookings</small>
+                  <small>{translate("Active bookings")}</small>
                   <strong>{finance.summary.active_bookings}</strong>
-                  <span className="muted">Pending or confirmed</span>
+                  <span className="muted">{translate("Pending or confirmed")}</span>
                 </article>
                 <article className="panel finance-metric">
-                  <small>Today’s arrivals / departures</small>
+                  <small>{translate("Today’s arrivals / departures")}</small>
                   <strong>
                     {finance.summary.arrivals_today} /{" "}
                     {finance.summary.departures_today}
                   </strong>
-                  <span className="muted">Confirmed stays</span>
+                  <span className="muted">{translate("Confirmed stays")}</span>
                 </article>
                 <article className="panel finance-metric">
-                  <small>Rooms under maintenance</small>
+                  <small>{translate("Rooms under maintenance")}</small>
                   <strong>{finance.summary.maintenance_rooms}</strong>
                   <span className="muted">
-                    {finance.summary.ready_rooms} operational rooms
-                  </span>
+                    {finance.summary.ready_rooms}{translate(" operational rooms")}</span>
                 </article>
               </div>
               <div className="section-title">
-                <h2>Room category performance</h2>
+                <h2>{translate("Room category performance")}</h2>
                 <button
                   className="button secondary small"
                   disabled={busy}
                   onClick={refresh}
-                >
-                  Refresh dashboard
-                </button>
+                >{translate("Refresh dashboard")}</button>
               </div>
               <DataTable
                 label="Room category performance"
@@ -1296,17 +1272,17 @@ export default function HotelPage() {
                 {(type) => (
                   <tr key={type.type_code}>
                     <td>
-                      {type.type_name}
+                      {translate(type.type_name)}
                       <small>{type.type_code}</small>
                     </td>
                     <td>{type.total_rooms}</td>
                     <td>{type.occupied_rooms}</td>
                     <td>
-                      {type.total_rooms
+                      {translate(type.total_rooms
                         ? `${Math.round(
                             (type.occupied_rooms / type.total_rooms) * 100,
                           )}%`
-                        : "—"}
+                        : "—")}
                     </td>
                     <td>{type.maintenance_rooms}</td>
                     <td>{type.active_bookings}</td>
@@ -1317,8 +1293,8 @@ export default function HotelPage() {
                 )}
               </DataTable>
               <div className="section-title">
-                <h2>Recent payments</h2>
-                <span className="muted">Latest 25 records</span>
+                <h2>{translate("Recent payments")}</h2>
+                <span className="muted">{translate("Latest 25 records")}</span>
               </div>
               <DataTable
                 label="Recent payments"
@@ -1364,17 +1340,17 @@ export default function HotelPage() {
                     </td>
                     <td>
                       {payment.booking_id}
-                      <small>Room {payment.room_number}</small>
+                      <small>{translate("Room ")}{payment.room_number}</small>
                     </td>
                     <td>{payment.full_name}</td>
                     <td>
-                      {payment.method === "kaspi_qr" ? "Kaspi QR" : "Card"}
+                      {translate(payment.method === "kaspi_qr" ? "Kaspi QR" : "Card")}
                     </td>
                     <td>
                       <span
                         className={`badge ${payment.status === "paid" ? "confirmed" : payment.status === "pending" ? "pending" : "cancelled"}`}
                       >
-                        {payment.status}
+                        {translate(payment.status)}
                       </span>
                     </td>
                     <td>{money(payment.amount)}</td>
@@ -1382,13 +1358,10 @@ export default function HotelPage() {
                 )}
               </DataTable>
               <div className="section-title">
-                <h2>Monthly bookings and payments</h2>
-                <span className="muted">Last 12 months</span>
+                <h2>{translate("Monthly bookings and payments")}</h2>
+                <span className="muted">{translate("Last 12 months")}</span>
               </div>
-              <p className="muted">
-                Bookings and payment records are grouped by their creation
-                month.
-              </p>
+              <p className="muted">{translate("Bookings and payment records are grouped by their creation month.")}</p>
               <DataTable
                 label="Monthly bookings and payments"
                 rows={finance.monthly}
@@ -1429,7 +1402,7 @@ export default function HotelPage() {
               >
                 {(month) => (
                   <tr key={month.month}>
-                    <td>{month.month.slice(5)}/{month.month.slice(0, 4)}</td>
+                    <td>{translate(month.month.slice(5))}/{translate(month.month.slice(0, 4))}</td>
                     <td>{month.booking_count}</td>
                     <td>{month.cancelled_bookings}</td>
                     <td>{month.booked_nights}</td>
@@ -1439,10 +1412,7 @@ export default function HotelPage() {
                   </tr>
                 )}
               </DataTable>
-              <p className="notice finance-note">
-                Payments are simulated in this demo; no money is collected.
-                Pending amounts are not counted as collected revenue.
-              </p>
+              <p className="notice finance-note">{translate("Payments are simulated in this demo; no money is collected. Pending amounts are not counted as collected revenue.")}</p>
             </>
           )}
           {tab === "cancellations" &&
@@ -1450,9 +1420,7 @@ export default function HotelPage() {
             !dataLoading && (
               <>
                 <div className="profile-actions">
-                  <button className="button secondary small" disabled={busy} onClick={refresh}>
-                    Refresh requests
-                  </button>
+                  <button className="button secondary small" disabled={busy} onClick={refresh}>{translate("Refresh requests")}</button>
                   {user?.role === "reception" && (
                     <button
                       className="button secondary small"
@@ -1461,7 +1429,7 @@ export default function HotelPage() {
                         setShowCancellationHistory((show) => !show);
                       }}
                     >
-                      {showCancellationHistory ? "Back to working requests" : "View request history"}
+                      {translate(showCancellationHistory ? "Back to working requests" : "View request history")}
                     </button>
                   )}
                 </div>
@@ -1494,13 +1462,13 @@ export default function HotelPage() {
                     : [cancellationLabels.pending, cancellationLabels.approved] }}
                   header={
                     <tr>
-                      <th>Booking / room</th>
+                      <th>{translate("Booking / room")}</th>
                       <SortableHeader column="Guest" />
                       <SortableHeader column="Stay" />
-                      <th>Reason</th>
-                      <SortableHeader column="Decision">Request status</SortableHeader>
-                      <th>Refund</th>
-                      <th>Actions</th>
+                      <th>{translate("Reason")}</th>
+                      <SortableHeader column="Decision">{translate("Request status")}</SortableHeader>
+                      <th>{translate("Refund")}</th>
+                      <th>{translate("Actions")}</th>
                     </tr>
                   }
                 >
@@ -1524,7 +1492,7 @@ export default function HotelPage() {
                         </td>
                         <td>
                           <span className={`badge ${b.cancellation_status === "approved" ? "confirmed" : b.cancellation_status === "pending" ? "pending" : ""}`}>
-                            {cancellationRequestLabel(b)}
+                            {translate(cancellationRequestLabel(b))}
                           </span>
                         </td>
                         <td><StaffRefundStatus request={b} needsAction={canProcessRefund} /></td>
@@ -1538,13 +1506,9 @@ export default function HotelPage() {
                                   setError("");
                                   setApproval(b);
                                 }}
-                              >
-                                Approve cancellation
-                              </button>
+                              >{translate("Approve cancellation")}</button>
                             )}
-                            <button className="button secondary small" onClick={() => viewGuest(b)}>
-                              Contact guest
-                            </button>
+                            <button className="button secondary small" onClick={() => viewGuest(b)}>{translate("Contact guest")}</button>
                             {canProcessRefund && (
                                 <>
                                   <button
@@ -1552,16 +1516,14 @@ export default function HotelPage() {
                                     disabled={busy}
                                     onClick={() => processDemoRefund(b.booking_id, "complete")}
                                   >
-                                    {refund === "failed" ? "Retry demo refund" : "Complete demo refund"}
+                                    {translate(refund === "failed" ? "Retry demo refund" : "Complete demo refund")}
                                   </button>
                                   {refund === "pending" && (
                                     <button
                                       className="button secondary small"
                                       disabled={busy}
                                       onClick={() => processDemoRefund(b.booking_id, "fail")}
-                                    >
-                                      Simulate refund failure
-                                    </button>
+                                    >{translate("Simulate refund failure")}</button>
                                   )}
                                 </>
                               )}
@@ -1578,22 +1540,19 @@ export default function HotelPage() {
               <div className="toolbar">
                 <div>
                   <h2 id="my-bookings">
-                    {user?.role === "guest" ? "Your bookings" : "Bookings list"}
+                    {translate(user?.role === "guest" ? "Your bookings" : "Bookings list")}
                   </h2>
                   <p className="muted">
-                    {staff ? staffBookings.length : guestBookings.length} records
-                    {user?.role === "housekeeping"
+                    {translate(staff ? staffBookings.length : guestBookings.length)}{translate(" records")}{translate(user?.role === "housekeeping"
                       ? " · Guest contact details are hidden"
-                      : ""}
+                      : "")}
                   </p>
                 </div>
                 {staff ? (
                   <div className="table-controls booking-date-controls">
                     <DateField label="Arrivals on" value={staffArrival} onChange={setStaffArrival} />
                     {staffArrival && (
-                      <button className="button secondary" onClick={() => setStaffArrival("")}>
-                        All dates
-                      </button>
+                      <button className="button secondary" onClick={() => setStaffArrival("")}>{translate("All dates")}</button>
                     )}
                   </div>
                 ) : (
@@ -1602,19 +1561,15 @@ export default function HotelPage() {
                       setGuestStayDates(dates);
                       setTableTarget(undefined);
                     }} />
-                    <label>
-                      Order
-                      <select value={guestBookingOrder} onChange={(event) =>
+                    <label>{translate("Order")}<select value={guestBookingOrder} onChange={(event) =>
                         setGuestBookingOrder(event.target.value === "newest" ? "newest" : "upcoming")
                       }>
-                        <option value="upcoming">Upcoming first</option>
-                        <option value="newest">Newest first</option>
+                        <option value="upcoming">{translate("Upcoming first")}</option>
+                        <option value="newest">{translate("Newest first")}</option>
                       </select>
                     </label>
                     {guestFocusedId && (
-                      <button className="button secondary small" onClick={() => setTableTarget(undefined)}>
-                        Show all bookings
-                      </button>
+                      <button className="button secondary small" onClick={() => setTableTarget(undefined)}>{translate("Show all bookings")}</button>
                     )}
                   </div>
                 )}
@@ -1623,8 +1578,8 @@ export default function HotelPage() {
                 <div className="empty">
                   <CalendarDays />
                   {bookings.length
-                    ? <h3>No bookings overlap these stay dates</h3>
-                    : <><h3>No bookings yet</h3><p>Your bookings will appear here.</p></>}
+                    ? <h3>{translate("No bookings overlap these stay dates")}</h3>
+                    : <><h3>{translate("No bookings yet")}</h3><p>{translate("Your bookings will appear here.")}</p></>}
                 </div>
               ) : !staff && !!user ? (
                 <div className="guest-booking-grid">
@@ -1638,21 +1593,21 @@ export default function HotelPage() {
                       <div className="booking-card-head">
                         <h3>
                           <button type="button" className="text-button booking-type-link" disabled={busy} onClick={() => viewBookedRoom(b)}>
-                            {b.type_name || "Stay"}
+                            {translate(b.type_name || "Stay")}
                           </button>
                         </h3>
                         <BookingStatusBadge booking={b} />
                       </div>
-                      <small className="booking-id">Booking {b.booking_id}</small>
+                      <small className="booking-id">{translate("Booking ")}{b.booking_id}</small>
                       <GuestCancellationSummary booking={b} />
-                      {b.room_number && isCurrentStay(b, today) && <p>Room № {b.room_number}</p>}
+                      {b.room_number && isCurrentStay(b, today) && <p>{translate("Room № ")}{b.room_number}</p>}
                       <dl className="profile-details stay-details">
-                        <div><dt>Check-in</dt><dd>{dateLabel(b.check_in)}</dd></div>
-                        <div><dt>Check-out</dt><dd>{dateLabel(b.check_out)}</dd></div>
-                        <div><dt>Guest</dt><dd>{b.full_name}<small>{b.email}</small></dd></div>
-                        <div><dt>Total</dt><dd>{money(b.total || 0)}<small>{money(b.booked_rate)} / night</small></dd></div>
+                        <div><dt>{translate("Check-in")}</dt><dd>{dateLabel(b.check_in)}</dd></div>
+                        <div><dt>{translate("Check-out")}</dt><dd>{dateLabel(b.check_out)}</dd></div>
+                        <div><dt>{translate("Guest")}</dt><dd>{b.full_name}<small>{b.email}</small></dd></div>
+                        <div><dt>{translate("Total")}</dt><dd>{money(b.total || 0)}<small>{money(b.booked_rate)}{translate(" / night")}</small></dd></div>
                       </dl>
-                      <p className="booking-id">Special request: {b.special_request || "—"}</p>
+                      <p className="booking-id">{translate("Special request: ")}{b.special_request || "—"}</p>
                       <div className="booking-card-actions">
                         <BookingAction
                           label="Pay"
@@ -1723,12 +1678,12 @@ export default function HotelPage() {
                       <SortableHeader column="Stay" />
                       {user?.role !== "housekeeping" && <SortableHeader column="Price" />}
                       <SortableHeader column="Status" />
-                      <th>Special request</th>
-                      {canReceive && <th>Cancellation request</th>}
+                      <th>{translate("Special request")}</th>
+                      {canReceive && <th>{translate("Cancellation request")}</th>}
                       {(canManage || user?.role === "guest") && (
-                        <th>Actions</th>
+                        <th>{translate("Actions")}</th>
                       )}
-                      {canReceive && <th>Reception</th>}
+                      {canReceive && <th>{translate("Reception")}</th>}
                     </tr>
                   }
                 >
@@ -1746,36 +1701,34 @@ export default function HotelPage() {
                         )}
                       </td>
                       {user?.role === "housekeeping" ? (
-                        <td>{b.floor ?? "Not recorded"}</td>
+                        <td>{translate(b.floor ?? "Not recorded")}</td>
                       ) : (
                         <td>
                           {b.full_name}
                           <small>{b.email}</small>
                           {canReceive && (
-                            <button className="text-button" onClick={() => viewGuest(b)}>
-                              Contact guest
-                            </button>
+                            <button className="text-button" onClick={() => viewGuest(b)}>{translate("Contact guest")}</button>
                           )}
                         </td>
                       )}
                       <td>
                         {dateLabel(b.check_in)} — {dateLabel(b.check_out)}
                         <small>
-                          {b.type_name || "Stay"}
-                          {b.guests
+                          {translate(b.type_name || "Stay")}
+                          {translate(b.guests
                             ? ` · ${b.guests} ${b.guests === 1 ? "guest" : "guests"}`
-                            : ""}
+                            : "")}
                         </small>
                       </td>
                       {user?.role !== "housekeeping" && (
                         <td>
                           <strong>{money(b.total || 0)}</strong>
-                          <small>{money(b.booked_rate)} / night</small>
+                          <small>{money(b.booked_rate)}{translate(" / night")}</small>
                         </td>
                       )}
                       <td>
                         <span className={`badge ${b.status}`}>
-                          {bookingStatusLabel(b)}
+                          {translate(bookingStatusLabel(b))}
                         </span>
                       </td>
                       <td className="request-cell">
@@ -1789,7 +1742,7 @@ export default function HotelPage() {
                                className={`badge badge-button ${b.cancellation_status === "pending" ? "pending" : "confirmed"}`}
                                onClick={() => navigate("cancellations", { id: b.booking_id, query: b.booking_id })}
                              >
-                               {cancellationRequestLabel(b)}
+                               {translate(cancellationRequestLabel(b))}
                              </button>
                            ) : "—"}
                          </td>
@@ -1802,17 +1755,14 @@ export default function HotelPage() {
                                 className="button small"
                                 disabled={busy}
                                 onClick={() => setPaymentBooking(b)}
-                              >
-                                Pay now
-                              </button>
+                              >{translate("Pay now")}</button>
                             )}
                           {user?.role === "guest" &&
                             (b.cancellation_status === "pending" ? (
-                              <small>Cancellation request pending</small>
+                              <small>{translate("Cancellation request pending")}</small>
                             ) : b.cancellation_status ? (
-                              <small>
-                                Cancellation request:{" "}
-                                {cancellationRequestLabel(b)}
+                              <small>{translate("Cancellation request:")}{" "}
+                                {translate(cancellationRequestLabel(b))}
                               </small>
                             ) : (
                               canRequestCancellation(b) && (
@@ -1823,9 +1773,7 @@ export default function HotelPage() {
                                     setError("");
                                     setCancellationRequest(b);
                                   }}
-                                >
-                                  Request cancellation
-                                </button>
+                                >{translate("Request cancellation")}</button>
                               )
                             ))}
                           {canManage && b.status === "pending" && (
@@ -1833,9 +1781,7 @@ export default function HotelPage() {
                               className="text-button"
                               disabled={busy}
                               onClick={() => setPendingCancellation(b)}
-                            >
-                              Cancel booking
-                            </button>
+                            >{translate("Cancel booking")}</button>
                           )}
                           {canManage && b.status !== "pending" && (
                             <button
@@ -1855,9 +1801,7 @@ export default function HotelPage() {
                                   setEdit(b);
                                 })
                               }
-                            >
-                              Edit
-                            </button>
+                            >{translate("Edit")}</button>
                           )}
                         </td>
                       )}
@@ -1873,18 +1817,14 @@ export default function HotelPage() {
                                   refresh();
                                   setMessage("Guest checked out; room needs cleaning");
                                 })}
-                              >
-                                Check out
-                              </button>
+                              >{translate("Check out")}</button>
                             ) : isDuringStay(b, today) && (
                               <button
                                 type="button"
                                 className="button small"
                                 disabled={busy}
                                 onClick={() => setCheckInBookingId(b.booking_id)}
-                              >
-                                Check in
-                              </button>
+                              >{translate("Check in")}</button>
                             )
                           )}
                         </td>
@@ -1918,9 +1858,9 @@ export default function HotelPage() {
               header={
                 <tr>
                   <SortableHeader column="Name" />
-                  <SortableHeader column="Email">Contact information</SortableHeader>
-                  <th>ID</th>
-                  <th>Actions</th>
+                  <SortableHeader column="Email">{translate("Contact information")}</SortableHeader>
+                  <th>{translate("ID")}</th>
+                  <th>{translate("Actions")}</th>
                 </tr>
               }
             >
@@ -1941,9 +1881,7 @@ export default function HotelPage() {
                         <button
                           className="text-button"
                           onClick={() => setEditGuest(g)}
-                        >
-                          Edit
-                        </button>
+                        >{translate("Edit")}</button>
                       )}
                       {canManage && (
                         <button
@@ -1961,16 +1899,16 @@ export default function HotelPage() {
                             })
                           }
                         >
-                          {g.correction_allowed && !g.correction_authorizable
+                          {translate(g.correction_allowed && !g.correction_authorizable
                             ? "Permission active"
-                            : "Authorize corrections"}
+                            : "Authorize corrections")}
                         </button>
                       )}
                       {user?.role === "steward" && !g.correction_allowed && (
-                        <small>Manager permission required</small>
+                        <small>{translate("Manager permission required")}</small>
                       )}
                       {user?.role === "reception" && (
-                        <span className="muted">View only</span>
+                        <span className="muted">{translate("View only")}</span>
                       )}
                     </div>
                   </td>
@@ -1981,10 +1919,8 @@ export default function HotelPage() {
           {tab === "inventory" && !dataLoading && (
             <>
               <div className="section-title">
-                <h2>Room types and rates</h2>
-                <span className="muted">
-                  Rate changes apply to new bookings
-                </span>
+                <h2>{translate("Room types and rates")}</h2>
+                <span className="muted">{translate("Rate changes apply to new bookings")}</span>
               </div>
               <div className="rate-grid">
                 {inventory.map((t) => (
@@ -2004,13 +1940,10 @@ export default function HotelPage() {
                       });
                     }}
                   >
-                    <h3>{t.type_name}</h3>
-                    <p className="muted">
-                      Up to {t.capacity} guests · {t.type_code}
+                    <h3>{translate(t.type_name)}</h3>
+                    <p className="muted">{translate("Up to ")}{t.capacity}{translate(" guests · ")}{t.type_code}
                     </p>
-                    <label>
-                      Nightly rate (KZT)
-                      <input
+                    <label>{translate("Nightly rate (KZT)")}<input
                         name="rate"
                         type="number"
                         min="0.01"
@@ -2027,13 +1960,9 @@ export default function HotelPage() {
                         type="checkbox"
                         defaultChecked={t.is_active}
                         disabled={!canManage}
-                      />
-                      Available for booking
-                    </label>
+                      />{translate("Available for booking")}</label>
                     {canManage && (
-                      <button className="button secondary" disabled={busy}>
-                        Save rate
-                      </button>
+                      <button className="button secondary" disabled={busy}>{translate("Save rate")}</button>
                     )}
                   </form>
                 ))}
@@ -2054,37 +1983,31 @@ export default function HotelPage() {
                     });
                   }}
                 >
-                  <label>
-                    New room number
-                    <input
+                  <label>{translate("New room number")}<input
                       required
                       maxLength={10}
-                      placeholder="e.g. 302"
+                      placeholder={translate("e.g. 302")}
                       value={newRoom}
                       onChange={(e) => setNewRoom(e.target.value)}
                     />
                   </label>
-                  <label>
-                    Room type
-                    <select
+                  <label>{translate("Room type")}<select
                       value={newType}
                       onChange={(e) => setNewType(e.target.value)}
                     >
                       {inventory.map((t) => (
                         <option key={t.type_code} value={t.type_code}>
-                          {t.type_name}
+                          {translate(t.type_name)}
                         </option>
                       ))}
                     </select>
                   </label>
-                  <button disabled={busy} className="button">
-                    Add room
-                  </button>
+                  <button disabled={busy} className="button">{translate("Add room")}</button>
                 </form>
               )}
               <div className="section-title">
-                <h2>Physical rooms</h2>
-                <span className="muted">{rooms.length} rooms</span>
+                <h2>{translate("Physical rooms")}</h2>
+                <span className="muted">{rooms.length}{translate(" rooms")}</span>
               </div>
               <DataTable
                 key={tableVersion}
@@ -2107,7 +2030,7 @@ export default function HotelPage() {
                     <SortableHeader column="Room" />
                     <SortableHeader column="Room type" />
                     <SortableHeader column="Condition" />
-                    {canManage && <th>Action</th>}
+                    {canManage && <th>{translate("Action")}</th>}
                   </tr>
                 }
               >
@@ -2121,9 +2044,9 @@ export default function HotelPage() {
                       <span
                         className={`badge ${r.operational_status === "ready" ? "confirmed" : "cancelled"}`}
                       >
-                        {r.operational_status === "ready"
+                        {translate(r.operational_status === "ready"
                           ? "Ready"
-                          : "Maintenance"}
+                          : "Maintenance")}
                       </span>
                     </td>
                     {canManage && (
@@ -2144,12 +2067,12 @@ export default function HotelPage() {
                             })
                           }
                         >
-                          {r.operational_status === "ready"
+                          {translate(r.operational_status === "ready"
                             ? "Set maintenance"
-                            : "Set ready"}
+                            : "Set ready")}
                         </button>
                         {user?.role === "admin" && <button className="text-button room-delete" disabled={busy}
-                          onClick={() => setDeleteRoom(r)}>Delete room</button>}
+                          onClick={() => setDeleteRoom(r)}>{translate("Delete room")}</button>}
                       </td>
                     )}
                   </tr>
@@ -2160,26 +2083,22 @@ export default function HotelPage() {
           {tab === "quality" && quality && !dataLoading && (
             <>
               <div className="panel">
-                <h2>Duplicate contacts</h2>
-                <p className="muted">
-                  Matching emails may need a manual review. Guest records are
-                  not merged automatically.
-                </p>
+                <h2>{translate("Duplicate contacts")}</h2>
+                <p className="muted">{translate("Matching emails may need a manual review. Guest records are not merged automatically.")}</p>
                 {quality.duplicates.length ? (
                   quality.duplicates.map((d) => (
                     <p key={d.email}>
-                      {d.email} <strong>· {d.count} records</strong>
+                      {d.email} <strong>· {d.count}{translate(" records")}</strong>
                     </p>
                   ))
                 ) : (
                   <p className="quality-ok">
-                    <Check size={18} /> No duplicate emails
-                  </p>
+                    <Check size={18} />{translate(" No duplicate emails")}</p>
                 )}
               </div>
               <div className="section-title">
-                <h2>Change log</h2>
-                <span className="muted">Last 100 events</span>
+                <h2>{translate("Change log")}</h2>
+                <span className="muted">{translate("Last 100 events")}</span>
               </div>
               <DataTable
                 label="Change log"
@@ -2212,9 +2131,9 @@ export default function HotelPage() {
                     <td>
                       {dateTimeLabel(a.created_at, hotelTimeZone)}
                     </td>
-                    <td>{a.action}</td>
+                    <td>{translate(a.action)}</td>
                     <td>{a.entity_id}</td>
-                    <td>{roles[a.role as keyof typeof roles] || a.role}</td>
+                    <td>{translate(roles[a.role as keyof typeof roles] || a.role)}</td>
                   </tr>
                 )}
               </DataTable>
@@ -2236,28 +2155,28 @@ export default function HotelPage() {
           )}
           {tab === "profile" && user && user.role !== "guest" && (
             <section className="panel profile-form staff-profile">
-              <div className="profile-banner"><span className="profile-avatar"><UserRound size={28} /></span><div><h2>{roles[user.role]}</h2><p>Staff account</p></div></div>
+              <div className="profile-banner"><span className="profile-avatar"><UserRound size={28} /></span><div><h2>{translate(roles[user.role])}</h2><p>{translate("Staff account")}</p></div></div>
               <dl className="profile-details">
                 <div>
-                  <dt>Account email</dt>
+                  <dt>{translate("Account email")}</dt>
                   <dd>{user.email}</dd>
                 </div>
                 <div>
-                  <dt>Role</dt>
-                  <dd>{roles[user.role]}</dd>
+                  <dt>{translate("Role")}</dt>
+                  <dd>{translate(roles[user.role])}</dd>
                 </div>
               </dl>
               <div className="profile-actions">{passwordButton}</div>
-              <h3>Work shortcuts</h3>
-              <div className="profile-shortcuts">{nav.filter((n) => n.show && n.id !== "profile").map((n) => <button key={n.id} type="button" className="button secondary" onClick={() => navigate(n.id)}><n.icon size={18} />{n.label}<ChevronRight size={16} /></button>)}</div>
+              <h3>{translate("Work shortcuts")}</h3>
+              <div className="profile-shortcuts">{nav.filter((n) => n.show && n.id !== "profile").map((n) => <button key={n.id} type="button" className="button secondary" onClick={() => navigate(n.id)}><n.icon size={18} />{translate(n.label)}<ChevronRight size={16} /></button>)}</div>
             </section>
           )}
-          <footer>BIS project · Hotel Booking System</footer>
+          <footer>{translate("BIS project · Hotel Booking System")}</footer>
         </main>
       </div>
       {auth && (
         <Dialog
-          title={authTitles[auth]}
+          title={translate(authTitles[auth])}
           onClose={() => {
             if (!busy) {
               setAuth(null);
@@ -2269,24 +2188,22 @@ export default function HotelPage() {
           }}
         >
           <p className="muted">
-            {auth === "login"
+            {translate(auth === "login"
               ? "Sign in to view or create bookings."
               : auth === "register"
                 ? "We’ll email you a link to finish creating your guest account."
                 : auth === "forgot"
                   ? "Enter your account email to request a password reset."
-                  : "Choose a password for your hotel account."}
+                  : "Choose a password for your hotel account.")}
           </p>
           <form className="stack" onSubmit={authenticate}>
             {error && (
               <div className="notice error" role="alert">
-                {error}
+                {translate(error)}
               </div>
             )}
             {auth === "register" && (
-              <label>
-                Full name
-                <input
+              <label>{translate("Full name")}<input
                   autoComplete="name"
                   required
                   minLength={2}
@@ -2297,9 +2214,7 @@ export default function HotelPage() {
               </label>
             )}
             {(auth === "login" || auth === "register" || auth === "forgot") && (
-              <label>
-                Email
-                <input
+              <label>{translate("Email")}<input
                   type="email"
                   autoComplete="username"
                   required
@@ -2311,7 +2226,7 @@ export default function HotelPage() {
             )}
             {(auth === "login" || auth === "verify" || auth === "reset") && (
               <label>
-                {auth === "login" ? "Password" : "New password"}
+                {translate(auth === "login" ? "Password" : "New password")}
                 <input
                   type="password"
                   autoComplete={
@@ -2323,13 +2238,11 @@ export default function HotelPage() {
                   value={authPassword}
                   onChange={(e) => setAuthPassword(e.target.value)}
                 />
-                <small>At least 12 characters</small>
+                <small>{translate("At least 12 characters")}</small>
               </label>
             )}
             {(auth === "verify" || auth === "reset") && (
-              <label>
-                Confirm new password
-                <input
+              <label>{translate("Confirm new password")}<input
                   type="password"
                   autoComplete="new-password"
                   required
@@ -2339,11 +2252,11 @@ export default function HotelPage() {
               </label>
             )}
             <button disabled={busy} className="button">
-              {busy
+              {translate(busy
                 ? "Please wait…"
                 : auth === "forgot"
                   ? "Send reset link"
-                  : authTitles[auth]}
+                  : authTitles[auth])}
               <ArrowRight size={17} />
             </button>
             {auth === "login" && (
@@ -2356,9 +2269,7 @@ export default function HotelPage() {
                   setAuthPassword("");
                   setError("");
                 }}
-              >
-                Forgot password?
-              </button>
+              >{translate("Forgot password?")}</button>
             )}
             <button
               type="button"
@@ -2372,42 +2283,41 @@ export default function HotelPage() {
                 setError("");
               }}
             >
-              {auth === "login"
+              {translate(auth === "login"
                 ? "No account? Register"
-                : "Already registered? Sign in"}
+                : "Already registered? Sign in")}
             </button>
           </form>
         </Dialog>
       )}
       {details && (
-        <Dialog title={details.room.type_name} onClose={() => setDetails(null)}>
+        <Dialog title={translate(details.room.type_name)} onClose={() => setDetails(null)}>
           <div className="stack">
             {details.booking && (
               <dl className="profile-details stay-details">
-                <div><dt>Booking</dt><dd>{details.booking.booking_id}</dd></div>
-                <div><dt>Status</dt><dd><BookingStatusBadge booking={details.booking} /></dd></div>
-                <div><dt>Check-in</dt><dd>{dateLabel(details.booking.check_in)}</dd></div>
-                <div><dt>Check-out</dt><dd>{dateLabel(details.booking.check_out)}</dd></div>
+                <div><dt>{translate("Booking")}</dt><dd>{details.booking.booking_id}</dd></div>
+                <div><dt>{translate("Status")}</dt><dd><BookingStatusBadge booking={details.booking} /></dd></div>
+                <div><dt>{translate("Check-in")}</dt><dd>{dateLabel(details.booking.check_in)}</dd></div>
+                <div><dt>{translate("Check-out")}</dt><dd>{dateLabel(details.booking.check_out)}</dd></div>
                 {details.booking.room_number && isCurrentStay(details.booking, today) && (
                   <>
-                    <div><dt>Room number</dt><dd>{details.booking.room_number}</dd></div>
-                    <div><dt>Floor</dt><dd>{details.booking.floor ?? "Not available"}</dd></div>
+                    <div><dt>{translate("Room number")}</dt><dd>{details.booking.room_number}</dd></div>
+                    <div><dt>{translate("Floor")}</dt><dd>{translate(details.booking.floor ?? "Not available")}</dd></div>
                   </>
                 )}
               </dl>
             )}
             <RoomGallery key={details.room.type_code} room={details.room} />
             <p>
-              {details.room.description ||
-                `${details.room.type_name} for up to ${details.room.capacity} guests.`}
+              {translate(details.room.description ||
+                `${details.room.type_name} for up to ${details.room.capacity} guests.`)}
             </p>
             <p>
-              <Users size={16} /> Up to {details.room.capacity} guests
-            </p>
-            <h3>Room facilities</h3>
+              <Users size={16} />{translate(" Up to ")}{details.room.capacity}{translate(" guests")}</p>
+            <h3>{translate("Room facilities")}</h3>
             <RoomFacts room={details.room} full />
             <div className="price">
-              {money(details.booking?.booked_rate ?? details.room.base_rate)} <small>/ night</small>
+              {money(details.booking?.booked_rate ?? details.room.base_rate)} <small>{translate("/ night")}</small>
             </div>
             {!details.booking && <button
               type="button"
@@ -2422,15 +2332,14 @@ export default function HotelPage() {
                 setSelection(details.room);
                 setSpecial("");
               }}
-            >
-              Select room <ArrowRight size={15} />
+            >{translate("Select room ")}<ArrowRight size={15} />
             </button>}
           </div>
         </Dialog>
       )}
       {selection && (
         <Dialog
-          title="Booking details"
+          title={translate("Booking details")}
           onClose={() => {
             if (!busy) {
               setSelection(null);
@@ -2441,7 +2350,7 @@ export default function HotelPage() {
           <form className="stack" onSubmit={book}>
             {error && (
               <div className="notice error" role="alert">
-                {error}
+                {translate(error)}
               </div>
             )}
             <RoomGallery key={selection.type_code} room={selection} />
@@ -2449,21 +2358,18 @@ export default function HotelPage() {
             <div className="booking-summary">
               <BedDouble size={28} />
               <div>
-                <h3>{selection.type_name}</h3>
+                <h3>{translate(selection.type_name)}</h3>
                 <p>
-                  {dateLabel(checkIn)} — {dateLabel(checkOut)} · {count} guests
-                </p>
+                  {dateLabel(checkIn)} — {dateLabel(checkOut)} · {count}{translate(" guests")}</p>
               </div>
             </div>
             {staff && (
               <>
-                <label>
-                  Guest
-                  <select
+                <label>{translate("Guest")}<select
                     value={guestId}
                     onChange={(e) => setGuestId(e.target.value)}
                   >
-                    <option value="">New guest</option>
+                    <option value="">{translate("New guest")}</option>
                     {guests.map((g) => (
                       <option key={g.guest_id} value={g.guest_id}>
                         {g.full_name} · {g.email}
@@ -2473,9 +2379,7 @@ export default function HotelPage() {
                 </label>
                 {!guestId && (
                   <>
-                    <label>
-                      Full name
-                      <input
+                    <label>{translate("Full name")}<input
                         required
                         minLength={2}
                         maxLength={100}
@@ -2483,9 +2387,7 @@ export default function HotelPage() {
                         onChange={(e) => setGuestName(e.target.value)}
                       />
                     </label>
-                    <label>
-                      Email
-                      <input
+                    <label>{translate("Email")}<input
                         type="email"
                         required
                         maxLength={254}
@@ -2497,20 +2399,17 @@ export default function HotelPage() {
                 )}
               </>
             )}
-            <label>
-              Special request <small>Optional · visible to hotel staff</small>
+            <label>{translate("Special request ")}<small>{translate("Optional · visible to hotel staff")}</small>
               <textarea
                 maxLength={500}
                 rows={3}
                 value={special}
                 onChange={(e) => setSpecial(e.target.value)}
-                placeholder="e.g. a quiet room"
+                placeholder={translate("e.g. a quiet room")}
               />
             </label>
             <div className="total">
-              <span>
-                Estimated total for the stay
-                <small>{money(selection.base_rate)} / night</small>
+              <span>{translate("Estimated total for the stay")}<small>{money(selection.base_rate)}{translate(" / night")}</small>
               </span>
               <strong>
                 {money(
@@ -2522,16 +2421,16 @@ export default function HotelPage() {
               </strong>
             </div>
             <p className="muted">
-              {user?.role === "guest"
+              {translate(user?.role === "guest"
                 ? "The room is reserved when you book. Continue to demo payment from My bookings."
-                : "A physical room is assigned when you confirm."}
+                : "A physical room is assigned when you confirm.")}
             </p>
             <button disabled={busy} className="button">
-              {busy
+              {translate(busy
                 ? "Booking…"
                 : user?.role === "guest"
                   ? "Book room"
-                  : "Confirm booking"}
+                  : "Confirm booking")}
               <Check size={17} />
             </button>
           </form>
@@ -2568,7 +2467,7 @@ export default function HotelPage() {
       )}
       {cancellationRequest && (
         <Dialog
-          title="Request cancellation"
+          title={translate("Request cancellation")}
           onClose={() => {
             if (!busy) {
               setCancellationRequest(null);
@@ -2612,17 +2511,17 @@ export default function HotelPage() {
           >
             {error && (
               <div className="notice error" role="alert">
-                {error}
+                {translate(error)}
               </div>
             )}
-            <p>Booking {cancellationRequest.booking_id}</p>
+            <p>{translate("Booking ")}{cancellationRequest.booking_id}</p>
             <dl className="profile-details stay-details">
               <div>
-                <dt>Room type</dt>
-                <dd>{cancellationRequest.type_name}</dd>
+                <dt>{translate("Room type")}</dt>
+                <dd>{translate(cancellationRequest.type_name)}</dd>
               </div>
               <div>
-                <dt>Check-in</dt>
+                <dt>{translate("Check-in")}</dt>
                 <dd>
                   <time dateTime={cancellationRequest.check_in}>
                     {dateLabel(cancellationRequest.check_in)}
@@ -2630,7 +2529,7 @@ export default function HotelPage() {
                 </dd>
               </div>
               <div>
-                <dt>Check-out</dt>
+                <dt>{translate("Check-out")}</dt>
                 <dd>
                   <time dateTime={cancellationRequest.check_out}>
                     {dateLabel(cancellationRequest.check_out)}
@@ -2639,18 +2538,16 @@ export default function HotelPage() {
               </div>
             </dl>
             <CancellationReasonFields />
-            <p className="muted">
-              Your booking stays active while the request is reviewed.
-            </p>
+            <p className="muted">{translate("Your booking stays active while the request is reviewed.")}</p>
             <button className="button" disabled={busy}>
-              {busy ? "Sending request…" : "Send request"}
+              {translate(busy ? "Sending request…" : "Send request")}
             </button>
           </form>
         </Dialog>
       )}
       {approval && (
         <Dialog
-          title="Approve cancellation"
+          title={translate("Approve cancellation")}
           onClose={() => {
             if (!busy) {
               setApproval(null);
@@ -2665,18 +2562,16 @@ export default function HotelPage() {
               void approveCancellation(approval.booking_id);
             }}
           >
-            {error && <p className="notice error" role="alert">{error}</p>}
+            {error && <p className="notice error" role="alert">{translate(error)}</p>}
             <CancellationRefundPreview booking={approval} />
             <CancellationDetails request={approval} />
-            <button className="button" disabled={busy}>
-              Approve cancellation
-            </button>
+            <button className="button" disabled={busy}>{translate("Approve cancellation")}</button>
           </form>
         </Dialog>
       )}
       {pendingCancellation && (
         <Dialog
-          title="Cancel booking"
+          title={translate("Cancel booking")}
           onClose={() => setPendingCancellation(null)}
         >
           <form
@@ -2698,29 +2593,24 @@ export default function HotelPage() {
           >
             {error && (
               <div className="notice error" role="alert">
-                {error}
+                {translate(error)}
               </div>
             )}
-            <p>
-              Cancel booking {pendingCancellation.booking_id} and release the
-              room?
-            </p>
+            <p>{translate("Cancel booking ")}{pendingCancellation.booking_id}{translate(" and release the room?")}</p>
             {pendingCancellation.cancellation_status && (
               <div>
-                <strong>Cancellation request {cancellationRequestLabel(pendingCancellation)}</strong>
+                <strong>{translate("Cancellation request ")}{translate(cancellationRequestLabel(pendingCancellation))}</strong>
                 <CancellationDetails request={pendingCancellation} />
                 <CancellationRefundPreview booking={pendingCancellation} />
               </div>
             )}
-            <button className="button" disabled={busy}>
-              Cancel booking
-            </button>
+            <button className="button" disabled={busy}>{translate("Cancel booking")}</button>
           </form>
         </Dialog>
       )}
       {edit && (
         <Dialog
-          title={`Booking ${edit.booking_id}`}
+          title={translate(`Booking ${edit.booking_id}`)}
           onClose={() => {
             if (!busy) {
               setEdit(null);
@@ -2748,12 +2638,12 @@ export default function HotelPage() {
           >
             {error && (
               <div className="notice error" role="alert">
-                {error}
+                {translate(error)}
               </div>
             )}
             {edit.cancellation_status && (
               <div>
-                <strong>Cancellation request {cancellationRequestLabel(edit)}</strong>
+                <strong>{translate("Cancellation request ")}{translate(cancellationRequestLabel(edit))}</strong>
                 <CancellationDetails request={edit} />
               </div>
             )}
@@ -2761,9 +2651,7 @@ export default function HotelPage() {
               onChange={(check_in) => setEdit({ ...edit, check_in })} />
             <DateField label="Check-out" required min={plusDay(edit.check_in, 1)}
               value={edit.check_out} onChange={(check_out) => setEdit({ ...edit, check_out })} />
-            <label>
-              Physical room
-              <select
+            <label>{translate("Physical room")}<select
                 value={edit.room_id ?? ""}
                 onChange={(e) =>
                   setEdit({ ...edit, room_id: Number(e.target.value) })
@@ -2774,31 +2662,27 @@ export default function HotelPage() {
                   .map((r) => (
                     <option key={r.room_id} value={r.room_id}>
                       № {r.room_number}
-                      {r.operational_status === "maintenance"
+                      {translate(r.operational_status === "maintenance"
                         ? " · maintenance"
-                        : ""}
+                        : "")}
                     </option>
                   ))}
               </select>
             </label>
-            <label>
-              Status
-              <select
+            <label>{translate("Status")}<select
                 value={edit.status}
                 onChange={(e) => setEdit({ ...edit, status: e.target.value })}
               >
                 {(["confirmed", "cancelled", "completed"] as const).map(
                   (id) => (
                     <option key={id} value={id}>
-                      {statuses[id]}
+                      {translate(statuses[id])}
                     </option>
                   ),
                 )}
               </select>
             </label>
-            <label>
-              Special request
-              <textarea
+            <label>{translate("Special request")}<textarea
                 maxLength={500}
                 value={edit.special_request || ""}
                 onChange={(e) =>
@@ -2806,22 +2690,17 @@ export default function HotelPage() {
                 }
               />
             </label>
-            <p className="muted">
-              The booked rate of {money(edit.booked_rate)} / night is kept.
-              Cancellation and completion are final.
-            </p>
+            <p className="muted">{translate("The booked rate of ")}{money(edit.booked_rate)}{translate(" / night is kept. Cancellation and completion are final.")}</p>
             {edit.status === "cancelled" && edit.cancellation_status === "pending" && (
               <CancellationRefundPreview booking={edit} />
             )}
-            <button className="button" disabled={busy}>
-              Save changes
-            </button>
+            <button className="button" disabled={busy}>{translate("Save changes")}</button>
           </form>
         </Dialog>
       )}
       {editGuest && (
         <Dialog
-          title="Edit guest details"
+          title={translate("Edit guest details")}
           onClose={() => {
             if (!busy) {
               setEditGuest(null);
@@ -2846,12 +2725,10 @@ export default function HotelPage() {
           >
             {error && (
               <div className="notice error" role="alert">
-                {error}
+                {translate(error)}
               </div>
             )}
-            <label>
-              Name
-              <input
+            <label>{translate("Name")}<input
                 required
                 minLength={2}
                 maxLength={100}
@@ -2861,9 +2738,7 @@ export default function HotelPage() {
                 }
               />
             </label>
-            <label>
-              Contact email
-              <input
+            <label>{translate("Contact email")}<input
                 type="email"
                 required
                 value={editGuest.email}
@@ -2872,13 +2747,8 @@ export default function HotelPage() {
                 }
               />
             </label>
-            <p className="muted">
-              This is the booking contact. The account sign-in email is not
-              changed.
-            </p>
-            <button disabled={busy} className="button">
-              Save corrections
-            </button>
+            <p className="muted">{translate("This is the booking contact. The account sign-in email is not changed.")}</p>
+            <button disabled={busy} className="button">{translate("Save corrections")}</button>
           </form>
         </Dialog>
       )}

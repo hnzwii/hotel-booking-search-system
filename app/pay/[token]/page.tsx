@@ -1,4 +1,6 @@
 "use client";
+import { LanguagePicker, useLanguage } from "@/components/hotel/language";
+
 import { use, useEffect, useState } from "react";
 import { BedDouble } from "lucide-react";
 import { api, dateLabel, money } from "@/components/hotel/types";
@@ -23,6 +25,7 @@ export default function QrPaymentPage({
 }: {
   params: Promise<{ token: string }>;
 }) {
+  const { t } = useLanguage();
   const { token } = use(params);
   const [payment, setPayment] = useState<QrPayment | null>(null);
   const [loading, setLoading] = useState(true);
@@ -79,40 +82,38 @@ export default function QrPaymentPage({
     <div className="pay-page">
       <a className="brand" href="/">
         <BedDouble size={28} aria-hidden="true" />
-        <span>
-          Hotel Booking System<small>Comfort in every stay</small>
+        <span>{t("Hotel Booking System")}<small>{t("Comfort in every stay")}</small>
         </span>
       </a>
+      <LanguagePicker />
       <section className="panel pay-card">
-        <h1>Kaspi QR payment</h1>
-        <p className="muted">Demo payment. No money is collected.</p>
+        <h1>{t("Kaspi QR payment")}</h1>
+        <p className="muted">{t("Demo payment. No money is collected.")}</p>
         {loading ? (
-          <p role="status" className="muted">
-            Loading payment…
-          </p>
+          <p role="status" className="muted">{t("Loading payment…")}</p>
         ) : unavailable ? (
           <p role="alert" className="notice error">
-            {unavailable}
+            {t(unavailable)}
           </p>
         ) : payment ? (
           <div className="stack">
             <dl className="profile-details">
               <div>
-                <dt>Booking</dt>
+                <dt>{t("Booking")}</dt>
                 <dd>{payment.booking_id}</dd>
               </div>
               <div>
-                <dt>Room type</dt>
-                <dd>{payment.type_name}</dd>
+                <dt>{t("Room type")}</dt>
+                <dd>{t(payment.type_name)}</dd>
               </div>
               <div>
-                <dt>Stay</dt>
+                <dt>{t("Stay")}</dt>
                 <dd>
                   {dateLabel(payment.check_in)} – {dateLabel(payment.check_out)}
                 </dd>
               </div>
               <div>
-                <dt>Total</dt>
+                <dt>{t("Total")}</dt>
                 <dd>
                   <strong>{money(payment.amount)}</strong>
                 </dd>
@@ -120,22 +121,16 @@ export default function QrPaymentPage({
             </dl>
             {error && (
               <p role="alert" className="notice error">
-                {error}
+                {t(error)}
               </p>
             )}
             {confirmed ? (
               <>
-                <button className="button" type="button" disabled>
-                  Payment confirmed
-                </button>
-                <p role="status" className="notice success">
-                  Payment confirmed. The booking is now confirmed.
-                </p>
+                <button className="button" type="button" disabled>{t("Payment confirmed")}</button>
+                <p role="status" className="notice success">{t("Payment confirmed. The booking is now confirmed.")}</p>
               </>
             ) : expired ? (
-              <p role="alert" className="notice error">
-                This payment link has expired. Open Pay again to get a new QR.
-              </p>
+              <p role="alert" className="notice error">{t("This payment link has expired. Open Pay again to get a new QR.")}</p>
             ) : (
               <>
                 <button
@@ -144,10 +139,9 @@ export default function QrPaymentPage({
                   disabled={confirming}
                   onClick={() => void confirm()}
                 >
-                  {confirming ? "Confirming…" : "Confirm QR payment"}
+                  {t(confirming ? "Confirming…" : "Confirm QR payment")}
                 </button>
-                <p className="muted">
-                  Link expires in {formatRemaining(remaining)}.
+                <p className="muted">{t("Link expires in ")}{t(formatRemaining(remaining))}.
                 </p>
               </>
             )}

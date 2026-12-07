@@ -1,3 +1,5 @@
+
+import { useLanguage } from "@/components/hotel/language";
 import { useEffect, useId, useRef, useState } from "react";
 import { CalendarDays } from "lucide-react";
 import { dateLabel } from "./types";
@@ -39,19 +41,20 @@ export function DateField({
   max?: string;
   required?: boolean;
 }) {
+  const { t } = useLanguage();
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const [draft, setDraft] = useState<{ base: string; text: string } | null>(null);
   const [showError, setShowError] = useState(false);
   const text = draft?.base === value ? draft.text : value ? dateLabel(value) : "";
-  const error = dateError(text, min, max);
+  const error = t(dateError(text, min, max));
   useEffect(() => { input.current?.setCustomValidity(error); }, [error]);
 
   function update(raw: string) {
     const next = formatDateDraft(raw);
     const problem = dateError(next, min, max);
-    input.current?.setCustomValidity(problem);
+    input.current?.setCustomValidity(t(problem));
     const iso = parseDateDraft(next);
     if (!next || (iso && !problem)) {
       setDraft(null);
@@ -63,7 +66,7 @@ export function DateField({
 
   return (
     <div className="date-field">
-      <label htmlFor={id}>{label}</label>
+      <label htmlFor={id}>{t(label)}</label>
       <div className="date-field-control">
         <input
           id={id}
@@ -71,7 +74,7 @@ export function DateField({
           type="text"
           inputMode="numeric"
           autoComplete="off"
-          placeholder={dateFormat}
+          placeholder={t(dateFormat)}
           value={text}
           required={required}
           aria-invalid={showError && error ? true : undefined}
@@ -83,7 +86,7 @@ export function DateField({
         <button
           type="button"
           className="date-picker-button"
-          aria-label={`Open calendar for ${label}`}
+          aria-label={t(`Open calendar for ${label}`)}
           onClick={() => {
             if (picker.current?.showPicker) picker.current.showPicker();
             else input.current?.focus();
@@ -103,7 +106,7 @@ export function DateField({
           onChange={(event) => update(dateLabel(event.target.value))}
         />
       </div>
-      {showError && error && <small id={`${id}-error`} className="date-field-error">{error}</small>}
+      {showError && error && <small id={`${id}-error`} className="date-field-error">{t(error)}</small>}
     </div>
   );
 }

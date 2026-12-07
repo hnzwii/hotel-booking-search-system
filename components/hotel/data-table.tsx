@@ -1,4 +1,6 @@
 "use client";
+import { useLanguage } from "@/components/hotel/language";
+
 
 import {
   createContext,
@@ -45,6 +47,7 @@ export function SortableHeader({
   column: string;
   children?: ReactNode;
 }) {
+  const { t } = useLanguage();
   const sort = useContext(TableSort);
   const direction =
     sort?.active?.column === column ? sort.active.direction : undefined;
@@ -55,13 +58,13 @@ export function SortableHeader({
         className="table-sort"
         onClick={() => sort?.toggle(column)}
       >
-        {children ?? column}
+        {t(children ?? column)}
         <span aria-hidden="true">
-          {direction === "ascending"
+          {t(direction === "ascending"
             ? "↑"
             : direction === "descending"
               ? "↓"
-              : "↕"}
+              : "↕")}
         </span>
       </button>
     </th>
@@ -87,6 +90,7 @@ export function DataTable<T>({
   emptyMessage = "No records yet.",
   className = "",
 }: TableProps<T>) {
+  const { t } = useLanguage();
   const [query, setQuery] = useState(focus?.query ?? "");
   const [exactId, setExactId] = useState(focus?.id);
   const [selected, setSelected] = useState<Record<string, string>>({});
@@ -109,7 +113,7 @@ export function DataTable<T>({
       !term ||
       [...searchValues(row), ...fields.map(([, value]) => value(row))].some(
         (value) =>
-          String(value ?? "")
+          (String(value ?? "") + " " + String(t(value) ?? ""))
             .toLowerCase()
             .includes(term),
       )
@@ -168,10 +172,10 @@ export function DataTable<T>({
   }
 
   return (
-    <section ref={section} aria-label={label} className="data-table">
+    <section ref={section} aria-label={t(label)} className="data-table">
       <div className="table-controls">
         <label>
-          {searchLabel}
+          {t(searchLabel)}
           <input
             type="search"
             value={query}
@@ -187,7 +191,7 @@ export function DataTable<T>({
           if (selected[name]) options.add(selected[name]);
           return (
             <label key={name}>
-              {name}
+              {t(name)}
               <select
                 value={selected[name] || ""}
                 onChange={(event) => {
@@ -195,13 +199,13 @@ export function DataTable<T>({
                   setPage(1);
                 }}
               >
-                <option value="">All</option>
+                <option value="">{t("All")}</option>
                 {(
                   filterOptions?.[name] ??
                   [...options].filter(Boolean).sort(collator.compare)
                 ).map((option) => (
                   <option key={option} value={option}>
-                    {filterLabels?.[name]?.(option) ?? option}
+                    {t(filterLabels?.[name]?.(option) ?? option)}
                   </option>
                 ))}
               </select>
@@ -209,18 +213,16 @@ export function DataTable<T>({
           );
         })}
         {hasFilters && (
-          <button type="button" className="text-button" onClick={clearFilters}>
-            Clear filters
-          </button>
+          <button type="button" className="text-button" onClick={clearFilters}>{t("Clear filters")}</button>
         )}
       </div>
       {defaultOrderLabel && (
         <p className="muted table-order" aria-live="polite">
-          {sort ? `${sort.column} · ${sort.direction}` : defaultOrderLabel}
+          {t(sort ? `${sort.column} · ${sort.direction}` : defaultOrderLabel)}
         </p>
       )}
       <div className={`table-wrap ${className}`}>
-        <table aria-label={label}>
+        <table aria-label={t(label)}>
           <thead>
             <TableSort.Provider value={{ active: sort, toggle: toggleSort }}>
               {header}
@@ -237,14 +239,12 @@ export function DataTable<T>({
         </table>
         {!matches.length && (
           <p className="table-empty" role="status">
-            {rows.length ? "No matching records." : emptyMessage}
+            {t(rows.length ? "No matching records." : emptyMessage)}
           </p>
         )}
       </div>
       <div className="table-pagination">
-        <label>
-          Rows per page
-          <select
+        <label>{t("Rows per page")}<select
             value={pageSize}
             onChange={(event) => {
               setPageSize(Number(event.target.value));
@@ -258,26 +258,21 @@ export function DataTable<T>({
             ))}
           </select>
         </label>
-        <span aria-live="polite">
-          Page {currentPage} of {pageCount} · {matches.length}{" "}
-          {matches.length === 1 ? "record" : "records"}
+        <span aria-live="polite">{t("Page ")}{currentPage}{t(" of ")}{pageCount} · {matches.length}{" "}
+          {t(matches.length === 1 ? "record" : "records")}
         </span>
         <button
           type="button"
           className="button small secondary"
           disabled={currentPage === 1}
           onClick={() => setPage(currentPage - 1)}
-        >
-          Previous
-        </button>
+        >{t("Previous")}</button>
         <button
           type="button"
           className="button small secondary"
           disabled={currentPage === pageCount}
           onClick={() => setPage(currentPage + 1)}
-        >
-          Next
-        </button>
+        >{t("Next")}</button>
       </div>
     </section>
   );

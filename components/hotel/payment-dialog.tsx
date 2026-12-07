@@ -1,3 +1,5 @@
+
+import { useLanguage } from "@/components/hotel/language";
 import { useEffect, useState, type FormEvent } from "react";
 import qrcode from "qrcode-generator";
 import {
@@ -23,10 +25,11 @@ type Payment = {
 };
 
 function DemoQr({ url }: { url: string }) {
+  const { t } = useLanguage();
   const qr = qrcode(0, "M");
   qr.addData(url);
   qr.make();
-  return <img src={qr.createDataURL(5)} alt="Demo QR" />;
+  return <img src={qr.createDataURL(5)} alt={t("Demo QR")} />;
 }
 
 type QrLink = { token: string; url: string; deadline: number };
@@ -47,6 +50,7 @@ function QrPayment({
   onConfirmed: () => void;
   onBlocked: (message: string) => void;
 }) {
+  const { t } = useLanguage();
   const [link, setLink] = useState<QrLink | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [error, setError] = useState("");
@@ -128,39 +132,31 @@ function QrPayment({
       className="button"
       type="button"
       onClick={() => setAttempt((value) => value + 1)}
-    >
-      Generate new QR
-    </button>
+    >{t("Generate new QR")}</button>
   );
 
   return (
     <div className="qr-panel">
       {error && (
         <p className="notice error" role="alert">
-          {error}
+          {t(error)}
         </p>
       )}
       {!link ? (
-        error ? newQr : <p role="status">Opening QR…</p>
+        error ? newQr : <p role="status">{t("Opening QR…")}</p>
       ) : expired ? (
         <>
-          <p role="alert" className="notice error">
-            This QR has expired.
-          </p>
+          <p role="alert" className="notice error">{t("This QR has expired.")}</p>
           {newQr}
         </>
       ) : (
         <>
           <DemoQr url={link.url} />
-          <p className="muted">
-            Scan to open the payment page, or{" "}
-            <a href={link.url} target="_blank" rel="noreferrer">
-              open it in a new tab
-            </a>
+          <p className="muted">{t("Scan to open the payment page, or")}{" "}
+            <a href={link.url} target="_blank" rel="noreferrer">{t("open it in a new tab")}</a>
             .
           </p>
-          <p className="muted" role="timer">
-            QR expires in {formatRemaining(remaining)}
+          <p className="muted" role="timer">{t("QR expires in ")}{t(formatRemaining(remaining))}
           </p>
           <button
             className="button"
@@ -168,7 +164,7 @@ function QrPayment({
             disabled={confirming}
             onClick={() => void confirmDemo()}
           >
-            {confirming ? "Confirming…" : "Confirm demo payment"}
+            {t(confirming ? "Confirming…" : "Confirm demo payment")}
           </button>
         </>
       )}
@@ -177,63 +173,56 @@ function QrPayment({
 }
 
 function DemoCardDetails() {
+  const { t } = useLanguage();
   return (
     <fieldset className="demo-card">
-      <legend>Card information · Demo only</legend>
-      <label>
-        Cardholder name
-        <input
+      <legend>{t("Card information · Demo only")}</legend>
+      <label>{t("Cardholder name")}<input
           name="cardHolder"
-          placeholder="Demo Customer"
+          placeholder={t("Demo Customer")}
           required
           minLength={2}
           maxLength={100}
         />
       </label>
-      <label>
-        Card number
-        <input
+      <label>{t("Card number")}<input
           name="cardNumber"
           placeholder="0000 0000 0000 0000"
           required
           inputMode="numeric"
           maxLength={19}
           pattern="(?:[0-9]{4} ?){3}[0-9]{4}"
-          title="Enter a 16-digit card number"
+          title={t("Enter a 16-digit card number")}
         />
       </label>
       <div className="inline-form">
-        <label>
-          Expiry date
-          <input
+        <label>{t("Expiry date")}<input
             name="cardExpiry"
             placeholder="12/30"
             required
             maxLength={5}
             pattern="(?:0[1-9]|1[0-2])/[0-9]{2}"
-            title="Enter a future date in MM/YY format"
+            title={t("Enter a future date in MM/YY format")}
             onInput={(event) => {
               const input = event.currentTarget;
               const [month, year] = input.value.split("/").map(Number);
               const now = new Date();
               input.setCustomValidity(
                 input.value.length === 5 && new Date(2000 + year, month) <= now
-                  ? "Enter an expiry date that has not passed."
+                  ? t("Enter an expiry date that has not passed.")
                   : "",
               );
             }}
           />
         </label>
-        <label>
-          CVV
-          <input
+        <label>{t("CVV")}<input
             type="password"
             placeholder="123"
             required
             inputMode="numeric"
             maxLength={3}
             pattern="[0-9]{3}"
-            title="Enter a three-digit demo CVV"
+            title={t("Enter a three-digit demo CVV")}
           />
         </label>
       </div>
@@ -250,6 +239,7 @@ export function PaymentDialog({
   onClose: () => void;
   onConfirmed: () => void;
 }) {
+  const { t } = useLanguage();
   const [method, setMethod] = useState<Method | null>(null);
   const [payment, setPayment] = useState<Payment | null>(null);
   const [loading, setLoading] = useState(true);
@@ -409,35 +399,33 @@ export function PaymentDialog({
 
   return (
     <Dialog
-      title="Payment"
+      title={t("Payment")}
       onClose={() => {
         if (!submitting) onClose();
       }}
     >
       <div className="booking-summary">
         <div>
-          <p>Booking {booking.booking_id}</p>
+          <p>{t("Booking ")}{booking.booking_id}</p>
           <p>
-            {booking.type_name} · {dateLabel(booking.check_in)} –{" "}
+            {t(booking.type_name)} · {dateLabel(booking.check_in)} –{" "}
             {dateLabel(booking.check_out)}
           </p>
           <strong>
-            {total === undefined ? "Total unavailable" : money(total)}
+            {t(total === undefined ? "Total unavailable" : money(total))}
           </strong>
         </div>
       </div>
       {error && !paymentBlock && (
         <p className="notice error" role="alert">
-          {error}
+          {t(error)}
         </p>
       )}
       {loading ? (
-        <p className="muted" role="status">
-          Loading payment…
-        </p>
+        <p className="muted" role="status">{t("Loading payment…")}</p>
       ) : paymentBlock ? (
         <p className="notice error" role="alert">
-          {paymentBlock}
+          {t(paymentBlock)}
         </p>
       ) : loadFailed ? (
         <button
@@ -449,44 +437,36 @@ export function PaymentDialog({
             setError("");
             setLoadAttempt((attempt) => attempt + 1);
           }}
-        >
-          Retry loading payment
-        </button>
+        >{t("Retry loading payment")}</button>
       ) : payment?.status === "paid" ? (
         <div className="stack">
-          <p role="status">Payment confirmed</p>
+          <p role="status">{t("Payment confirmed")}</p>
           <button
             className="button secondary"
             type="button"
             onClick={onConfirmed}
-          >
-            Back to bookings
-          </button>
+          >{t("Back to bookings")}</button>
         </div>
       ) : method === null ? (
         <div className="stack">
-          <h3>Choose a payment method</h3>
+          <h3>{t("Choose a payment method")}</h3>
           <div className="profile-actions">
             <button
               className="button"
               type="button"
               onClick={() => choose("card")}
-            >
-              Card
-            </button>
+            >{t("Card")}</button>
             <button
               className="button secondary"
               type="button"
               onClick={() => choose("kaspi_qr")}
-            >
-              Kaspi QR
-            </button>
+            >{t("Kaspi QR")}</button>
           </div>
         </div>
       ) : (
         <div className="stack">
           <div className="flex items-center justify-between gap-3">
-            <h3>{method === "card" ? "Card" : "Kaspi QR"}</h3>
+            <h3>{t(method === "card" ? "Card" : "Kaspi QR")}</h3>
             <button
               className="button small secondary"
               type="button"
@@ -495,12 +475,10 @@ export function PaymentDialog({
                 setMethod(null);
                 setError("");
               }}
-            >
-              Back
-            </button>
+            >{t("Back")}</button>
           </div>
-          <p role="status">Awaiting payment</p>
-          <p className="muted">Demo payment. No money is collected.</p>
+          <p role="status">{t("Awaiting payment")}</p>
+          <p className="muted">{t("Demo payment. No money is collected.")}</p>
           {activePayment && method === "kaspi_qr" ? (
             <>
               <QrPayment
@@ -508,20 +486,16 @@ export function PaymentDialog({
                 onConfirmed={onConfirmed}
                 onBlocked={setPaymentBlock}
               />
-              <p className="muted payment-reference">
-                Payment ID {activePayment.payment_id}
+              <p className="muted payment-reference">{t("Payment ID ")}{t(activePayment.payment_id)}
               </p>
             </>
           ) : activePayment ? (
             <>
-              <p className="muted payment-reference">
-                Payment ID {activePayment.payment_id}
+              <p className="muted payment-reference">{t("Payment ID ")}{t(activePayment.payment_id)}
               </p>
               {demoConfirmation && (
                 <>
-                  <p className="muted">
-                    Local test mode. This simulates a successful payment.
-                  </p>
+                  <p className="muted">{t("Local test mode. This simulates a successful payment.")}</p>
                   <button
                     className="button"
                     type="button"
@@ -537,7 +511,7 @@ export function PaymentDialog({
                       });
                     }}
                   >
-                    {submitting ? "Confirming…" : "Confirm demo payment"}
+                    {t(submitting ? "Confirming…" : "Confirm demo payment")}
                   </button>
                 </>
               )}
@@ -550,7 +524,7 @@ export function PaymentDialog({
             >
               {savedCards.length > 0 && (
                 <fieldset className="demo-card card-choice">
-                  <legend>Pay with</legend>
+                  <legend>{t("Pay with")}</legend>
                   <label>
                     <input
                       type="radio"
@@ -558,9 +532,7 @@ export function PaymentDialog({
                       value="new"
                       checked={cardChoice === "new"}
                       onChange={() => setCardChoice("new")}
-                    />
-                    New card
-                  </label>
+                    />{t("New card")}</label>
                   {savedCards.map((card) => (
                     <label key={card.card_id}>
                       <input
@@ -571,8 +543,8 @@ export function PaymentDialog({
                         onChange={() => setCardChoice(card.card_id)}
                       />
                       •••• {card.card_last4}
-                      {card.card_holder && ` · ${card.card_holder}`}
-                      {card.card_expiry && ` · ${card.card_expiry}`}
+                      {t(card.card_holder && ` · ${card.card_holder}`)}
+                      {t(card.card_expiry && ` · ${card.card_expiry}`)}
                     </label>
                   ))}
                 </fieldset>
@@ -580,26 +552,21 @@ export function PaymentDialog({
               {cardChoice === "new" && (
                 <>
                   <DemoCardDetails />
-                  <p className="muted">
-                    Any 16-digit card number works. Only the last four digits
-                    are saved.
-                  </p>
+                  <p className="muted">{t("Any 16-digit card number works. Only the last four digits are saved.")}</p>
                 </>
               )}
               <button className="button" disabled={submitting}>
-                {submitting ? "Starting payment…" : "Continue with Card"}
+                {t(submitting ? "Starting payment…" : "Continue with Card")}
               </button>
             </form>
           ) : submitting ? (
-            <p role="status">Opening QR…</p>
+            <p role="status">{t("Opening QR…")}</p>
           ) : (
             <button
               className="button"
               type="button"
               onClick={() => void startPayment("kaspi_qr")}
-            >
-              Retry opening QR
-            </button>
+            >{t("Retry opening QR")}</button>
           )}
         </div>
       )}

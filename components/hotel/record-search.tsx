@@ -1,4 +1,5 @@
 "use client";
+import { useLanguage } from "@/components/hotel/language";
 
 import { useEffect, useState } from "react";
 import { api } from "./types";
@@ -12,6 +13,7 @@ const groups = { guests: "Guests", bookings: "Bookings", inventory: "Physical ro
 export function RecordSearch({ onSelect }: {
   onSelect: (group: Group, target: TableTarget) => void;
 }) {
+  const { t } = useLanguage();
   const [query, setQuery] = useState("");
   const [response, setResponse] = useState<{term: string; results?: Results; error?: string}>();
   const term = query.trim();
@@ -30,17 +32,17 @@ export function RecordSearch({ onSelect }: {
   }, [term]);
   const current = response?.term === term ? response : undefined;
   return <section className="panel record-search">
-    <label>{"Search hotel records"}<input type="search" value={query} maxLength={100}
-      placeholder={"Guest name, booking ID or room number"} onChange={e => setQuery(e.target.value)} /></label>
+    <label>{t("Search hotel records")}<input type="search" value={query} maxLength={100}
+      placeholder={t("Guest name, booking ID or room number")} onChange={e => setQuery(e.target.value)} /></label>
     {term && <div aria-live="polite">
-      {!current && <p>{"Searching…"}</p>}
-      {current?.error && <p role="alert">{current.error}</p>}
+      {!current && <p>{t("Searching…")}</p>}
+      {current?.error && <p role="alert">{t(current.error)}</p>}
       {current?.results && (Object.keys(groups) as Group[]).map(group => <section key={group}>
-        <h2>{groups[group]}</h2>
-        {current.results![group].length === 0 && <p className="muted">{"No matches"}</p>}
+        <h2>{t(groups[group])}</h2>
+        {current.results![group].length === 0 && <p className="muted">{t("No matches")}</p>}
         {current.results![group].map(hit => <button className="record-hit" key={hit.id}
           onClick={() => onSelect(group, {id:hit.id, query:hit.label})}>
-          <strong>{hit.label}</strong><span>{hit.detail}</span>
+          <strong>{hit.label}</strong><span>{group === "inventory" ? t(hit.detail) : hit.detail}</span>
         </button>)}
       </section>)}
     </div>}

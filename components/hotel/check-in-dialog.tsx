@@ -1,4 +1,6 @@
 "use client";
+import { useLanguage } from "@/components/hotel/language";
+
 
 import { useEffect, useState } from "react";
 import { isDuringStay } from "@/lib/stays";
@@ -36,6 +38,7 @@ export function CheckInDialog({
   onClose: () => void;
   onConfirmed: () => void;
 }) {
+  const { t } = useLanguage();
   const endpoint = `bookings/${encodeURIComponent(bookingId)}/check-in`;
   const [details, setDetails] = useState<CheckInDetails | null>(null);
   const [revision, setRevision] = useState(0);
@@ -88,7 +91,7 @@ export function CheckInDialog({
   const duringStay = booking && isDuringStay(booking, today);
   return (
     <Dialog
-      title={`Check in · ${bookingId}`}
+      title={t(`Check in · ${bookingId}`)}
       onClose={() => {
         if (!saving) onClose();
       }}
@@ -96,67 +99,65 @@ export function CheckInDialog({
       <div className="stack">
         {error && (
           <p role="alert" className="notice error">
-            {error}
+            {t(error)}
           </p>
         )}
-        {!booking && !error && <p role="status">Loading booking…</p>}
+        {!booking && !error && <p role="status">{t("Loading booking…")}</p>}
         {booking && (
           <>
             <dl className="profile-details stay-details">
               {booking.first_name && booking.last_name ? (
                 <>
                   <div>
-                    <dt>First name</dt>
+                    <dt>{t("First name")}</dt>
                     <dd>{booking.first_name}</dd>
                   </div>
                   <div>
-                    <dt>Last name</dt>
+                    <dt>{t("Last name")}</dt>
                     <dd>{booking.last_name}</dd>
                   </div>
                 </>
               ) : (
                 <div>
-                  <dt>Full name</dt>
+                  <dt>{t("Full name")}</dt>
                   <dd>{booking.full_name}</dd>
                 </div>
               )}
               {booking.email && (
                 <div>
-                  <dt>Contact email</dt>
+                  <dt>{t("Contact email")}</dt>
                   <dd>{booking.email}</dd>
                 </div>
               )}
               {booking.phone && (
                 <div>
-                  <dt>Phone</dt>
+                  <dt>{t("Phone")}</dt>
                   <dd>{booking.phone}</dd>
                 </div>
               )}
               {booking.country && (
                 <div>
-                  <dt>Country</dt>
+                  <dt>{t("Country")}</dt>
                   <dd>{booking.country}</dd>
                 </div>
               )}
               <div>
-                <dt>Check-in</dt>
+                <dt>{t("Check-in")}</dt>
                 <dd>{dateLabel(booking.check_in)}</dd>
               </div>
               <div>
-                <dt>Check-out</dt>
+                <dt>{t("Check-out")}</dt>
                 <dd>{dateLabel(booking.check_out)}</dd>
               </div>
               <div>
-                <dt>Room type</dt>
-                <dd>{booking.type_name}</dd>
+                <dt>{t("Room type")}</dt>
+                <dd>{t(booking.type_name)}</dd>
               </div>
             </dl>
             {duringStay &&
               (rooms.length ? (
                 <>
-                  <label>
-                    Floor
-                    <select
+                  <label>{t("Floor")}<select
                       value={floor}
                       disabled={saving}
                       onChange={(e) => {
@@ -164,22 +165,20 @@ export function CheckInDialog({
                         setRoomId("");
                       }}
                     >
-                      <option value="">Select a floor</option>
+                      <option value="">{t("Select a floor")}</option>
                       {booking.floors.map((value) => (
                         <option key={floorKey(value)} value={floorKey(value)}>
-                          {value ?? "Floor not recorded"}
+                          {t(value ?? "Floor not recorded")}
                         </option>
                       ))}
                     </select>
                   </label>
-                  <label>
-                    Room number
-                    <select
+                  <label>{t("Room number")}<select
                       value={roomId}
                       disabled={!floorRooms.length || saving}
                       onChange={(e) => setRoomId(e.target.value)}
                     >
-                      <option value="">Select a room</option>
+                      <option value="">{t("Select a room")}</option>
                       {floorRooms.map((room) => (
                         <option key={room.room_id} value={room.room_id}>
                           {room.room_number}
@@ -188,27 +187,21 @@ export function CheckInDialog({
                     </select>
                   </label>
                   {floor && !floorRooms.length && (
-                    <p role="status">
-                      No rooms available on this floor. Choose another floor.
-                    </p>
+                    <p role="status">{t("No rooms available on this floor. Choose another floor.")}</p>
                   )}
                 </>
               ) : (
-                <p role="status">
-                  No clean rooms of this type are available for this stay.
-                </p>
+                <p role="status">{t("No clean rooms of this type are available for this stay.")}</p>
               ))}
             {!duringStay && (
-              <p className="muted">
-                Check-in is available during the booked stay.
-              </p>
+              <p className="muted">{t("Check-in is available during the booked stay.")}</p>
             )}
             <button
               className="button"
               disabled={!duringStay || !selectedRoom || saving}
               onClick={confirm}
             >
-              {saving ? "Checking in…" : "Confirm check-in"}
+              {t(saving ? "Checking in…" : "Confirm check-in")}
             </button>
           </>
         )}

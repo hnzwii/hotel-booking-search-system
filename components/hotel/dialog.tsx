@@ -1,4 +1,6 @@
 "use client";
+import { useLanguage } from "@/components/hotel/language";
+
 import { useEffect, useRef, type ReactNode } from "react";
 import { X } from "lucide-react";
 export function Dialog({
@@ -10,6 +12,7 @@ export function Dialog({
   onClose: () => void;
   children: ReactNode;
 }) {
+  const { t } = useLanguage();
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const dialog = ref.current;
@@ -26,8 +29,8 @@ export function Dialog({
       aria-labelledby="dialog-title"
     >
       <div className="dialog-head">
-        <h2 id="dialog-title">{title}</h2>
-        <button className="icon-button" onClick={onClose} aria-label="Close">
+        <h2 id="dialog-title">{t(title)}</h2>
+        <button className="icon-button" onClick={onClose} aria-label={t("Close")}>
           <X size={20} />
         </button>
       </div>

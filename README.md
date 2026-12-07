@@ -1,6 +1,6 @@
 # Hotel Booking System
 
-A local BIS Task 9 project for one hotel. Built with Next.js, TypeScript and PostgreSQL. The UI is in English, prices are in KZT, and hotel dates use the `Asia/Almaty` time zone.
+A local BIS Task 9 project for one hotel. Built with Next.js, TypeScript and PostgreSQL. The UI supports English and Russian, prices are in KZT, and hotel dates use the `Asia/Almaty` time zone.
 
 ## Run locally without Docker
 

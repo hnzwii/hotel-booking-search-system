@@ -1,3 +1,5 @@
+
+import { useLanguage } from "@/components/hotel/language";
 import { useId, useState, type ReactNode } from "react";
 
 export function ActionHint({
@@ -7,6 +9,7 @@ export function ActionHint({
   hint: string;
   children: (descriptionId: string) => ReactNode;
 }) {
+  const { t } = useLanguage();
   const id = useId();
   const [dismissed, setDismissed] = useState(false);
   return (
@@ -20,7 +23,7 @@ export function ActionHint({
       onBlur={() => setDismissed(false)}
     >
       {children(id)}
-      <span id={id} className="action-hint-message" role="tooltip">{hint}</span>
+      <span id={id} className="action-hint-message" role="tooltip">{t(hint)}</span>
     </div>
   );
 }
@@ -38,12 +41,13 @@ export function BookingAction({
   onClick: () => void;
   busy: boolean;
 }) {
+  const { t } = useLanguage();
   if (unavailable) {
     return (
       <ActionHint hint={unavailable}>
         {(id) => (
           <button type="button" className="button inactive-action" aria-disabled="true" aria-describedby={id}>
-            {label}
+            {t(label)}
           </button>
         )}
       </ActionHint>
@@ -51,7 +55,7 @@ export function BookingAction({
   }
   return (
     <button type="button" className={`button${secondary ? " secondary" : ""}`} disabled={busy} onClick={onClick}>
-      {label}
+      {t(label)}
     </button>
   );
 }

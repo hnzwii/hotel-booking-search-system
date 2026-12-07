@@ -1,3 +1,5 @@
+
+import { useLanguage } from "@/components/hotel/language";
 import { useState } from "react";
 import { ActionHint } from "./action-hint";
 import {
@@ -24,13 +26,14 @@ const paymentMethod = { card: "Card", kaspi_qr: "Kaspi QR" };
 const noRefund = "No payment was collected. No refund is needed";
 
 export function BookingStatusBadge({ booking }: { booking: Booking }) {
+  const { t } = useLanguage();
   return (
     <span
       className={`badge ${booking.status}`}
       role="group"
-      aria-label="Booking status"
+      aria-label={t("Booking status")}
     >
-      {bookingStatusLabel(booking)}
+      {t(bookingStatusLabel(booking))}
     </span>
   );
 }
@@ -43,21 +46,22 @@ function refundStatusLabel(payment?: CancellationPayment | null) {
 }
 
 export function GuestCancellationSummary({ booking }: { booking: Booking }) {
+  const { t } = useLanguage();
   const status = booking.cancellation_status;
   if (!status) return null;
   return (
     <div className="guest-cancellation-summary">
-      <span className={`badge ${status === "pending" ? "pending" : status === "approved" ? "confirmed" : ""}`}>
-        Cancellation {cancellationRequestLabel(booking).toLowerCase()}
+      <span className={`badge ${status === "pending" ? "pending" : status === "approved" ? "confirmed" : ""}`}>{t("Cancellation ")}{t(cancellationRequestLabel(booking)).toLocaleLowerCase()}
       </span>
       {status === "approved" && (
-        <span className="muted">{refundStatusLabel(booking.cancellation_payment)}</span>
+        <span className="muted">{t(refundStatusLabel(booking.cancellation_payment))}</span>
       )}
     </div>
   );
 }
 
 export function GuestCancellation({ booking }: { booking: Booking }) {
+  const { t } = useLanguage();
   const [open, setOpen] = useState(false);
   const status = booking.cancellation_status;
   if (!status) return null;
@@ -67,9 +71,7 @@ export function GuestCancellation({ booking }: { booking: Booking }) {
       className="button inactive-action cancellation-status-button"
       aria-describedby={descriptionId}
       onClick={() => setOpen(true)}
-    >
-      Cancellation status
-    </button>
+    >{t("Cancellation status")}</button>
   );
   return (
     <>
@@ -77,22 +79,22 @@ export function GuestCancellation({ booking }: { booking: Booking }) {
         <ActionHint hint="You already requested cancellation">{trigger}</ActionHint>
       ) : trigger()}
       {open && (
-        <Dialog title="Cancellation details" onClose={() => setOpen(false)}>
+        <Dialog title={t("Cancellation details")} onClose={() => setOpen(false)}>
           <dl className="profile-details stay-details">
             <div>
-              <dt>Booking</dt>
+              <dt>{t("Booking")}</dt>
               <dd>{booking.booking_id}</dd>
             </div>
             <div>
-              <dt>Cancellation request</dt>
-              <dd>{cancellationRequestLabel(booking)}</dd>
+              <dt>{t("Cancellation request")}</dt>
+              <dd>{t(cancellationRequestLabel(booking))}</dd>
             </div>
             <div>
-              <dt>Check-in</dt>
+              <dt>{t("Check-in")}</dt>
               <dd>{dateLabel(booking.check_in)}</dd>
             </div>
             <div>
-              <dt>Check-out</dt>
+              <dt>{t("Check-out")}</dt>
               <dd>{dateLabel(booking.check_out)}</dd>
             </div>
           </dl>
@@ -108,12 +110,13 @@ export function CancellationReason({
 }: {
   request: Pick<Booking, "cancellation_reason" | "cancellation_details">;
 }) {
+  const { t } = useLanguage();
   return (
     <>
       <div>
-        {request.cancellation_reason
+        {t(request.cancellation_reason
           ? cancellationReasons[request.cancellation_reason]
-          : "Reason not provided"}
+          : "Reason not provided")}
       </div>
       {request.cancellation_details && (
         <div className="cancellation-comment">{request.cancellation_details}</div>
@@ -129,16 +132,17 @@ export function StaffRefundStatus({
   request: Pick<Booking, "cancellation_status" | "cancellation_payment">;
   needsAction: boolean;
 }) {
+  const { t } = useLanguage();
   if (request.cancellation_status !== "approved") return "—";
   const payment = request.cancellation_payment;
-  if (!payment) return <span className="muted">No refund needed</span>;
+  if (!payment) return <span className="muted">{t("No refund needed")}</span>;
   return (
     <>
       <span className={needsAction ? "badge refund-needs-action" : undefined}>
-        {refundStatusLabel(payment)}
+        {t(refundStatusLabel(payment))}
       </span>
       <small>
-        {money(payment.amount)} · {paymentMethod[payment.method]}
+        {money(payment.amount)} · {t(paymentMethod[payment.method])}
       </small>
     </>
   );
@@ -155,6 +159,7 @@ export function CancellationDetails({
     Partial<Pick<Booking, "cancellation_status">>;
   emphasizeRefund?: boolean;
 }) {
+  const { t } = useLanguage();
   const { cancellation_payment } = request;
   return (
     <div className="cancellation-details">
@@ -164,11 +169,11 @@ export function CancellationDetails({
           {cancellation_payment ? (
             <>
               <strong className={emphasizeRefund && cancellation_payment.refund_status ? "badge cancelled staff-refund-badge" : undefined}>
-                {refundStatusLabel(cancellation_payment)}
+                {t(refundStatusLabel(cancellation_payment))}
               </strong>
               <div>
                 {money(cancellation_payment.amount)} ·{" "}
-                {paymentMethod[cancellation_payment.method]}
+                {t(paymentMethod[cancellation_payment.method])}
               </div>
             </>
           ) : (
@@ -188,36 +193,37 @@ export function CancellationRefundPreview({
     cancellation_payment?: CancellationPayment | null;
   };
 }) {
+  const { t } = useLanguage();
   const payment = booking.cancellation_payment;
   return (
     <dl className="profile-details stay-details">
       <div>
-        <dt>Booking</dt>
+        <dt>{t("Booking")}</dt>
         <dd>{booking.booking_id}</dd>
       </div>
       <div>
-        <dt>Payment status</dt>
+        <dt>{t("Payment status")}</dt>
         <dd>
-          {payment
+          {t(payment
             ? payment.status === "paid"
               ? "Paid"
               : "Refunded"
-            : "Unpaid"}
+            : "Unpaid")}
         </dd>
       </div>
       {payment ? (
         <>
           <div>
-            <dt>Refund amount</dt>
+            <dt>{t("Refund amount")}</dt>
             <dd>{money(payment.amount)}</dd>
           </div>
           <div>
-            <dt>Original payment method</dt>
-            <dd>{paymentMethod[payment.method]}</dd>
+            <dt>{t("Original payment method")}</dt>
+            <dd>{t(paymentMethod[payment.method])}</dd>
           </div>
         </>
       ) : (
-        <div>{noRefund}</div>
+        <div>{t(noRefund)}</div>
       )}
     </dl>
   );
@@ -252,28 +258,25 @@ export function GuestContactInformation({
 }
 
 export function CancellationReasonFields() {
+  const { t } = useLanguage();
   const [reason, setReason] = useState("");
   return (
     <>
-      <label>
-        Reason for cancellation
-        <select
+      <label>{t("Reason for cancellation")}<select
           name="reason"
           required
           value={reason}
           onChange={(event) => setReason(event.target.value)}
         >
-          <option value="">Choose a reason</option>
+          <option value="">{t("Choose a reason")}</option>
           {Object.entries(cancellationReasons).map(([value, label]) => (
             <option value={value} key={value}>
-              {label}
+              {t(label)}
             </option>
           ))}
         </select>
       </label>
-      <label>
-        Additional details
-        <textarea
+      <label>{t("Additional details")}<textarea
           name="additionalDetails"
           rows={3}
           maxLength={cancellationDetailsLimit}
