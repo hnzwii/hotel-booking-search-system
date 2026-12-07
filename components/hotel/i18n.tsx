@@ -45,7 +45,6 @@ export function I18nProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     document.documentElement.lang = language;
-    document.title = translateMessage(language, "Hotel Booking System");
     if (hydrated) window.localStorage.setItem(storageKey, language);
   }, [hydrated, language]);
 
@@ -59,6 +58,7 @@ export function I18nProvider({ children }: { children: ReactNode }) {
     <I18nContext.Provider
       value={{ language, locale: localeByLanguage[language], setLanguage, t }}
     >
+      <title>{t("Hotel Booking System")}</title>
       {children}
     </I18nContext.Provider>
   );
