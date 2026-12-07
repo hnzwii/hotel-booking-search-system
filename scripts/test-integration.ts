@@ -85,7 +85,7 @@ try {
     await new Promise((r) => setTimeout(r, 200));
   }
   if (!healthy) throw new Error("Test app failed to start");
-  await run(["--import", "tsx", "--test", "tests/integration.test.ts"]);
+  await run(["--import", "tsx", "--test", "tests/integration.test.ts", "tests/translations.test.ts"]);
 } finally {
   if (server && server.exitCode === null) {
     server.kill("SIGTERM");
