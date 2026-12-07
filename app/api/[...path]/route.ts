@@ -776,6 +776,27 @@ async function handle(
           .rows,
       });
     }
+    if (path === "records/search" && method === "GET") {
+      await requireUser(["admin", "manager", "reception"]);
+      const term = z.string().trim().min(1).max(100).parse(url.searchParams.get("q"));
+      // strpos treats punctuation and SQL wildcard characters as literal text.
+      const [guests, bookings, rooms] = await Promise.all([
+        pool.query(`SELECT guest_id AS id, full_name AS label, email AS detail FROM guests
+          WHERE strpos(lower(concat_ws(' ',full_name,email,guest_id,phone)),lower($1))>0
+          ORDER BY lower(full_name),guest_id LIMIT 20`, [term]),
+        pool.query(`SELECT b.booking_id AS id,b.booking_id AS label,
+          concat_ws(' · ',g.full_name,r.room_number,b.check_in::text) AS detail
+          FROM bookings b JOIN guests g USING(guest_id) JOIN rooms r USING(room_id)
+          WHERE strpos(lower(concat_ws(' ',b.booking_id,g.full_name,g.email,r.room_number)),lower($1))>0
+          ORDER BY b.check_in DESC,b.booking_id LIMIT 20`, [term]),
+        pool.query(`SELECT r.room_id::text AS id,r.room_number AS label,t.type_name AS detail
+          FROM rooms r JOIN room_types t USING(type_code)
+          WHERE strpos(lower(concat_ws(' ',r.room_number,t.type_code,t.type_name,
+            CASE t.type_code WHEN 'STD' THEN 'стандарт' WHEN 'DLX' THEN 'делюкс' WHEN 'STE' THEN 'люкс' END)),lower($1))>0
+          ORDER BY r.room_number LIMIT 20`, [term]),
+      ]);
+      return json({guests: guests.rows, bookings: bookings.rows, inventory: rooms.rows});
+    }
     if (path === "rooms" && method === "POST") {
       await requireUser(["admin", "manager"]);
       const data = z

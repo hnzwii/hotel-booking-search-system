@@ -1007,3 +1007,9 @@ dialog .demo-card {background:#f9f8f5;padding:16px;}
 .table-pagination select { width: auto; }
 .table-pagination span { margin-right: auto; }
 .table-empty { padding: 0 16px; }
+
+.record-search { max-width: 780px; }
+.record-search input { width: 100%; margin-top: 6px; }
+.record-search section { margin-top: 20px; }
+.record-hit { display: flex; width: 100%; justify-content: space-between; gap: 12px; border: 0; border-bottom: 1px solid #dce3da; padding: 12px 4px; background: transparent; color: #344e41; cursor: pointer; text-align: left; }
+.record-hit:hover, .record-hit:focus-visible { background: #edf2eb; }

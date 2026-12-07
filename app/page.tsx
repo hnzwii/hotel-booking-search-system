@@ -15,6 +15,7 @@ import {
   Users,
   UserRound,
 } from "lucide-react";
+import { RecordSearch } from "@/components/hotel/record-search";
 import { StaffPanel } from "@/components/hotel/staff-panels";
 import { Dialog } from "@/components/hotel/dialog";
 import { CheckInDialog } from "@/components/hotel/check-in-dialog";
@@ -113,6 +114,7 @@ function upcomingArrivals<T extends Pick<Booking, "check_in" | "created_at" | "b
 }
 
 type Tab =
+  | "records"
   | "finance"
   | "cancellations"
   | "staff"
@@ -131,6 +133,7 @@ const authTitles = {
   reset: "Set a new password",
 };
 const titles: Record<Tab, string> = {
+  records: "Record search",
   finance: "Financial dashboard",
   cancellations: "Cancellation requests",
   staff: "Staff accounts",
@@ -143,6 +146,7 @@ const titles: Record<Tab, string> = {
   profile: "My profile",
 };
 const subtitles: Record<Exclude<Tab, "profile">, string> = {
+  records: "Find guests, bookings and physical rooms.",
   finance: "Review room occupancy, booking value and payment status.",
   cancellations: "Review guest requests to cancel a booking.",
   staff: "Create staff accounts, assign roles and manage access.",
@@ -776,6 +780,7 @@ export default function HotelPage() {
   }
   const nav: { id: Tab; label: string; icon: typeof Search; show: boolean }[] =
     [
+      {id: "records", label: "Record search", icon: Search, show: !!canReceive},
       {
         id: "finance",
         label: "Financial dashboard",
@@ -946,6 +951,7 @@ export default function HotelPage() {
               {message}
             </div>
           )}
+          {canReceive && tab === "records" && <RecordSearch onSelect={navigate} />}
           {user && (tab === "staff" || tab === "housekeeping") && (
             <StaffPanel
               key={`${user.account_id}-${tab}`}
@@ -2068,7 +2074,10 @@ export default function HotelPage() {
                 <span className="muted">{rooms.length} rooms</span>
               </div>
               <DataTable
+                key={tableVersion}
                 label="Physical rooms"
+                rowId={(r) => String(r.room_id)}
+                focus={tableTarget}
                 rows={rooms}
                 sortValues={{
                   Room: (r) => r.room_number,

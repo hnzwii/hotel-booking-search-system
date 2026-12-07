@@ -1998,5 +1998,13 @@ await test("cancellation refunds use the paid amount and persist demo outcomes o
     assert.equal((await owner.call("payments?bookingId=" + id)).data.payments.length, 1);
   }
 });
+await test("staff record lookup uses literal terms and enforces access", async () => {
+  const guest = new Browser(), reception = new Browser();
+  await guest.login("guest"); await reception.login("reception");
+  assert.equal((await guest.call("records/search?q=Anna")).status, 403);
+  assert.equal((await reception.call("records/search?q=%25")).data.inventory.length, 0);
+  const rooms = (await reception.call("records/search?q=101")).data.inventory;
+  assert.ok(rooms.some((room: { label: string }) => room.label === "101"));
+});
 await pool.end();
 await new Promise<void>((resolve) => smtp.close(resolve));

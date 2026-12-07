@@ -67,6 +67,8 @@ Public registration creates guest accounts only. A manager can authorize a data 
 
 Guest contact email and account sign-in email are separate. Editing a contact does not change login credentials or transfer access to bookings.
 
+Staff can use **Record search** to find guests, bookings and rooms together. Selecting a result opens its record.
+
 ## Demo walkthrough
 
 1. Search for rooms using future dates and a guest count.
