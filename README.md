@@ -69,6 +69,10 @@ The finance period filter uses payment creation dates for money totals and booki
 
 Guest contact email and account sign-in email are separate. Editing a contact does not change login credentials or transfer access to bookings.
 
+Staff can use **Record search** to find guests, bookings and rooms together. Selecting a result opens its record.
+
+Administrators can create, inspect, update and delete rooms in **Rooms and rates**. A room referenced by a booking is protected against deletion.
+
 ## Demo walkthrough
 
 1. Search for rooms using future dates and a guest count.
@@ -93,7 +97,13 @@ Guest contact email and account sign-in email are separate. Editing a contact do
 - A room with pending or confirmed bookings ending after today cannot be put under maintenance until those bookings are moved or cancelled.
 - Booking history is preserved. Foreign keys restrict deletion of referenced parent records.
 
-Guests can open **Pay** from **My bookings** to create or resume a demo payment. Kaspi QR encodes the demo payment ID. The Card form validates sample entries in the browser and accepts only the demo card number shown in the form. The booking and payment stay pending. A manager or administrator can cancel a pending booking from **Bookings**. Account verification and password changes use email.
+**My bookings** sorts guest bookings newest first. **Pay** opens the method chooser or resumes a pending payment. Use **Back** to switch between Card and Kaspi QR for the same booking. The server keeps one active payment and calculates the total from the booking. The Card form accepts any 16-digit card number (no Luhn check). The cardholder name, last four digits and expiry are stored with the payment and listed under **Payment info** in **My profile** once the payment is paid; the full card number and CVV are never stored. The profile shows the three most recently added cards; paying again with a card that was used before does not change its position. When paying by card, **New card** is selected by default, and the same saved cards can be chosen instead when the guest has any.
+
+The booking stays **Awaiting payment** while choosing a method or opening the QR.
+
+**Kaspi QR** generates a one-time payment page at `/pay/<token>` on `APP_ORIGIN` and shows it as a QR code. Anyone with the link can open the page without signing in and press **Confirm QR payment**, which confirms the booking once; afterwards the link no longer works. The page and QR expire after 10 minutes, and every time the QR is opened a new page is generated and the previous link stops working. Only a hash of the link token is stored. **Confirm demo payment** under the QR sends the same confirmation, for faster demos. The payment dialog notices a confirmation made on another device within a few seconds.
+
+For card payments on a local test stand, set `DEMO_PAYMENT_CONFIRMATION=true` in `.env` and restart the server. The card **Confirm demo payment** button is available with a loopback app origin and database URL. It records the simulated payment and confirms the booking together. A manager or administrator can cancel a pending booking from **Bookings**. Account verification and password changes use email.
 
 ## Project structure
 

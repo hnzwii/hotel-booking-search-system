@@ -1,3 +1,4 @@
+import type { Pool, PoolClient } from "pg";
 import { pool } from "./db";
 
 // Queries using this predicate bind check-in and check-out as $1 and $2.
@@ -44,4 +45,33 @@ export async function availableRoomsByFloor({
     rooms:
       floor === undefined ? rows : rows.filter((room) => room.floor === floor),
   };
+}
+
+export async function checkInRooms(
+  db: Pool | PoolClient,
+  bookingId: string,
+  roomId?: number,
+) {
+  const { rows } = await db.query<
+    Pick<AvailableRoom, "room_id" | "room_number" | "floor">
+  >(
+    `SELECT r.room_id,r.room_number,r.floor
+     FROM bookings stay
+     JOIN rooms reserved ON reserved.room_id=stay.room_id
+     JOIN rooms r ON r.type_code=reserved.type_code
+     JOIN room_types t ON t.type_code=r.type_code
+     WHERE stay.booking_id=$1 AND ($2::int IS NULL OR r.room_id=$2)
+       AND r.operational_status='ready' AND r.cleaning_status='clean'
+       AND t.capacity >= COALESCE(stay.guests,1)
+       AND NOT EXISTS (
+         SELECT 1 FROM bookings other
+         WHERE other.room_id=r.room_id AND other.booking_id<>stay.booking_id
+           AND other.status IN ('pending','confirmed')
+           AND (other.checked_in_at IS NOT NULL
+             OR (other.check_in<stay.check_out AND other.check_out>stay.check_in))
+       )
+     ORDER BY r.floor NULLS LAST,r.room_number`,
+    [bookingId, roomId ?? null],
+  );
+  return rows;
 }

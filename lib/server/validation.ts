@@ -1,4 +1,9 @@
 import { z } from "zod";
+import {
+  cancellationDetailsLimit,
+  cancellationReasons,
+  type CancellationReason,
+} from "../cancellation-reasons";
 import { hotelDateFormatter } from "../stays";
 export class HttpError extends Error {
   constructor(
@@ -82,6 +87,23 @@ export const stayFields = z.object({
   guests: z.coerce.number().int().min(1).max(4),
 });
 export const roomFloor = z.number().int().min(-2147483648).max(2147483647);
+export const cancellationRequestFields = z
+  .object({
+    reason: z.enum(Object.keys(cancellationReasons) as CancellationReason[], {
+      error: "Choose a reason for cancellation",
+    }),
+    additionalDetails: z
+      .string({ error: "Additional details must be text" })
+      .trim()
+      .max(cancellationDetailsLimit, "Additional details must be at most 500 characters")
+      .refine((value) => !value.includes("\0"), "Additional details contain invalid text")
+      .default("")
+      .transform((value) => value || null),
+  })
+  .refine(({ reason, additionalDetails }) => reason !== "other" || additionalDetails, {
+    path: ["additionalDetails"],
+    message: "Enter additional details when the reason is Other",
+  });
 export const roomAvailabilityFields = stayFields.extend({
   floor: z
     .union([

@@ -1,24 +1,27 @@
 "use client";
+import { useI18n } from "@/components/hotel/i18n";
+
+import { DataTable, SortableHeader } from "./data-table";
 import { useEffect, useState } from "react";
-import { api, roles, type User } from "./types";
-import { useI18n } from "./i18n";
+import { api, roles, type Room, type User } from "./types";
 type Account = Pick<User, "account_id" | "email" | "role"> & {
   is_active: boolean;
 };
-type CleaningRoom = {
-  room_id: number;
-  room_number: string;
+type CleaningRoom = Pick<Room, "room_id" | "room_number" | "floor"> & {
   operational_status: string;
   cleaning_status: "dirty" | "cleaning" | "clean";
   occupied: boolean;
+  active_booking_id: string | null;
 };
 const staffRoles = ["manager", "reception", "housekeeping", "steward"] as const;
 export function StaffPanel({
   user,
   mode,
+  onViewBooking,
 }: {
   user: User;
   mode: "staff" | "housekeeping";
+  onViewBooking?: (id: string) => void;
 }) {
   const { t } = useI18n();
   const [accounts, setAccounts] = useState<Account[]>([]);
@@ -99,13 +102,9 @@ export function StaffPanel({
               );
             }}
           >
-            <label>
-              {t("Staff email")}
-              <input name="email" type="email" maxLength={254} required />
+            <label>{t("Staff email")}<input name="email" type="email" maxLength={254} required />
             </label>
-            <label>
-              {t("Initial password")}
-              <input
+            <label>{t("Initial password")}<input
                 name="password"
                 type="password"
                 autoComplete="new-password"
@@ -114,9 +113,7 @@ export function StaffPanel({
                 required
               />
             </label>
-            <label>
-              {t("Role")}
-              <select name="role">
+            <label>{t("Role")}<select name="role">
                 {staffRoles.map((r) => (
                   <option key={r} value={r}>
                     {t(roles[r])}
@@ -124,9 +121,7 @@ export function StaffPanel({
                 ))}
               </select>
             </label>
-            <button className="button" disabled={busy}>
-              {t("Create staff account")}
-            </button>
+            <button className="button" disabled={busy}>{t("Create staff account")}</button>
           </form>
           {accounts.map((a) => (
             <form
@@ -146,9 +141,7 @@ export function StaffPanel({
                 <span>{t("Administrator")}</span>
               ) : (
                 <>
-                  <label>
-                    {t("Role")}
-                    <select name="role" defaultValue={a.role}>
+                  <label>{t("Role")}<select name="role" defaultValue={a.role}>
                       {staffRoles.map((r) => (
                         <option key={r} value={r}>
                           {t(roles[r])}
@@ -161,56 +154,86 @@ export function StaffPanel({
                       type="checkbox"
                       name="active"
                       defaultChecked={a.is_active}
-                    />
-                    {t("Active")}
-                  </label>
-                  <button className="button secondary" disabled={busy}>
-                    {t("Save")}
-                  </button>
+                    />{t("Active")}</label>
+                  <button className="button secondary" disabled={busy}>{t("Save")}</button>
                 </>
               )}
             </form>
           ))}
         </>
       ) : (
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>{t("Room")}</th>
-                <th>{t("Occupancy")}</th>
-                <th>{t("Condition")}</th>
-                <th>{t("Cleaning")}</th>
-                <th>{t("Action")}</th>
+        <DataTable
+          label="Housekeeping rooms"
+          rows={rooms}
+          searchValues={(r) => [r.room_number, r.active_booking_id]}
+          sortValues={{
+            "Room number": (r) => r.room_number,
+            Floor: (r) => r.floor,
+            Occupancy: (r) => r.occupied ? "Occupied" : "Vacant",
+            Condition: (r) => r.operational_status,
+            Cleaning: (r) => r.cleaning_status,
+          }}
+          filters={{
+            Floor: (r) => String(r.floor ?? "Not recorded"),
+            Occupancy: (r) => (r.occupied ? "Occupied" : "Vacant"),
+            Condition: (r) => r.operational_status,
+            Cleaning: (r) => r.cleaning_status,
+          }}
+          header={
+            <tr>
+              <SortableHeader column="Room number" />
+              <SortableHeader column="Floor" />
+              <SortableHeader column="Occupancy" />
+              <th>{t("Active booking")}</th>
+              <SortableHeader column="Condition" />
+              <SortableHeader column="Cleaning" />
+              <th>{t("Action")}</th>
+            </tr>
+          }
+        >
+          {(r) => {
+            const bookingId = r.active_booking_id;
+            return (
+              <tr key={r.room_id}>
+                <td>{r.room_number}</td>
+                <td>{t(r.floor ?? "Not recorded")}</td>
+                <td>{t(r.occupied ? "Occupied" : "Vacant")}</td>
+                <td>
+                  {bookingId && onViewBooking ? (
+                    <a
+                      className="text-button"
+                      href={`?booking=${encodeURIComponent(bookingId)}`}
+                      onClick={(event) => {
+                        if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+                        event.preventDefault();
+                        onViewBooking(bookingId);
+                      }}
+                    >
+                      {bookingId}
+                    </a>
+                  ) : bookingId ?? "—"}
+                </td>
+                <td>{t(r.operational_status)}</td>
+                <td>{t(r.cleaning_status)}</td>
+                <td>
+                  {user.role !== "reception" && (
+                    <button
+                      className="text-button"
+                      disabled={busy || r.operational_status !== "ready"}
+                      onClick={() =>
+                        void save(`housekeeping/${r.room_id}`, "PATCH", {
+                          status: next[r.cleaning_status],
+                        })
+                      }
+                    >
+                      {t(labels[r.cleaning_status])}
+                    </button>
+                  )}
+                </td>
               </tr>
-            </thead>
-            <tbody>
-              {rooms.map((r) => (
-                <tr key={r.room_id}>
-                  <td>{r.room_number}</td>
-                  <td>{t(r.occupied ? "Occupied" : "Vacant")}</td>
-                  <td>{t(r.operational_status)}</td>
-                  <td>{t(r.cleaning_status)}</td>
-                  <td>
-                    {user.role !== "reception" && (
-                      <button
-                        className="text-button"
-                        disabled={busy || r.operational_status !== "ready"}
-                        onClick={() =>
-                          void save(`housekeeping/${r.room_id}`, "PATCH", {
-                            status: next[r.cleaning_status],
-                          })
-                        }
-                      >
-                        {t(labels[r.cleaning_status])}
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+            );
+          }}
+        </DataTable>
       )}
     </div>
   );

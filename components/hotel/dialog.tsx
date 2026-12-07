@@ -1,7 +1,8 @@
 "use client";
+import { useI18n } from "@/components/hotel/i18n";
+
 import { useEffect, useRef, type ReactNode } from "react";
 import { X } from "lucide-react";
-import { useI18n } from "./i18n";
 export function Dialog({
   title,
   onClose,
@@ -28,12 +29,8 @@ export function Dialog({
       aria-labelledby="dialog-title"
     >
       <div className="dialog-head">
-        <h2 id="dialog-title">{title}</h2>
-        <button
-          className="icon-button"
-          onClick={onClose}
-          aria-label={t("Close")}
-        >
+        <h2 id="dialog-title">{t(title)}</h2>
+        <button className="icon-button" onClick={onClose} aria-label={t("Close")}>
           <X size={20} />
         </button>
       </div>
