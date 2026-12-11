@@ -2,7 +2,7 @@
 <h2> Team 2 <br>
 Hotel Booking System</h2>
 <h3>| ID⠀⠀⠀⠀⠀ ⠀ | GitHub Username | Contribution⠀⠀⠀ ⠀ ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀| <br>
-| --------------- | -------------------------- | ------------------------------------------------ | <br>
+| ------------ | ------------------ | ---------------------------------------------- | <br>
 | 23B031194 | hnzwii⠀⠀⠀⠀ ⠀⠀⠀⠀ | System Analysis & Requirements | <br>
 | 24B031736 | symbat28 ⠀⠀ ⠀⠀⠀ | Data & Database ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀ ⠀  | <br>
 | 24B031727 | ofeerist⠀⠀⠀⠀ ⠀⠀⠀ | Architecture & Security ⠀⠀⠀⠀⠀⠀⠀⠀|<br>
