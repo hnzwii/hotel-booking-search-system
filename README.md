@@ -11,7 +11,7 @@ Hotel Booking System</h2>
 | 24B032043 | TemirlanTaj ⠀ ⠀⠀⠀| Application & Development ⠀⠀⠀⠀⠀| </h3>
 
 # About
-A local BIS Task 9 project for one hotel. Built with Next.js, TypeScript and PostgreSQL. The interface supports English, Russian, and Kazakh with an in-page language switcher that remembers your choice. Prices are in KZT, and hotel dates use the `Asia/Almaty` time zone.
+A local BIS project for one hotel's booking system. Built with Next.js, TypeScript and PostgreSQL. The interface supports English, Russian, and Kazakh with an in-page language switcher that remembers your choice. Prices are in KZT, and hotel dates use the `Asia/Almaty` time zone. See below to run either locally or with Docker
 ## Run locally without Docker
 
 Install Node.js 22 and npm. The first dependency installation needs internet access. A PostgreSQL binary is included for local development, so a separate database installation is not required. Run as a regular user, not root.
