@@ -1,7 +1,17 @@
-# Hotel Booking System
+# BIS Group Friday 13:00 - 16:00
+<h2> Team 2 <br>
+Hotel Booking System</h2>
+<h3>| ID⠀⠀⠀⠀⠀ ⠀ | GitHub Username | Contribution⠀⠀⠀ ⠀ ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀| <br>
+| --------------- | -------------------------- | ------------------------------------------------ | <br>
+| 23B031194 | hnzwii⠀⠀⠀⠀ ⠀⠀⠀⠀ | System Analysis & Requirements | <br>
+| 24B031736 | symbat28 ⠀⠀ ⠀⠀⠀ | Data & Database ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀ ⠀  | <br>
+| 24B031727 | ofeerist⠀⠀⠀⠀ ⠀⠀⠀ | Architecture & Security ⠀⠀⠀⠀⠀⠀⠀⠀|<br>
+| 24B031659 | yakisabadesho ⠀⠀| Application & Development ⠀⠀⠀⠀⠀| <br>
+| 24B031793 | Adilan4ever1 ⠀ ⠀⠀| Testing, Analytics & Integration ⠀⠀| <br>
+| 24B032043 | TemirlanTaj ⠀ ⠀⠀⠀| Application & Development ⠀⠀⠀⠀⠀| </h3>
 
+# About
 A local BIS Task 9 project for one hotel. Built with Next.js, TypeScript and PostgreSQL. The interface supports English, Russian, and Kazakh with an in-page language switcher that remembers your choice. Prices are in KZT, and hotel dates use the `Asia/Almaty` time zone.
-
 ## Run locally without Docker
 
 Install Node.js 22 and npm. The first dependency installation needs internet access. A PostgreSQL binary is included for local development, so a separate database installation is not required. Run as a regular user, not root.
